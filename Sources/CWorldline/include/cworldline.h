@@ -11,6 +11,9 @@ void InitAnalysisConfig(struct AnalysisConfig* config, int fs, int hop_size, int
 void WorldAnalysisF0In(const struct AnalysisConfig* config, float* samples, int num_samples, double* f0_in, int num_frames, double* sp_env_out, double* ap_out);
 int WorldSynthesisSampleCount(int f0_length, double frame_period, int fs);
 int WorldSynthesis(double* f0, int f0_length, double* mgc_or_sp, bool is_mgc, int mgc_size, double* bap_or_ap, bool is_bap, int fft_size, double frame_period, int fs, double* y, double* gender, double* tension, double* breathiness, double* voicing);
+// Worldline-R1.1; see worldline.h.
+void HnAnalysisF0In(const struct AnalysisConfig* config, const float* samples, const float* harmonic, int num_samples, double* f0_in, int num_frames, double* sp_env_out, double* sp_harmonic_out, double* ap_out);
+int WorldSynthesisContinuousNoise(double* f0, int f0_length, double* sp, double* harmonic_sp, double* ap, double* stretch, int fft_size, int hop_size, int fs, uint64_t seed, double* y, double* gender, double* tension, double* breathiness, double* voicing);
 #ifdef __cplusplus
 }
 #endif
