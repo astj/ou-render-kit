@@ -222,4 +222,39 @@ struct PhraseTests {
         #expect(audio.allSatisfy { $0.isFinite })
         #expect(peak(audio) > 0.1)
     }
+
+    /// The last frame repeats the one before it, with all that was changed about it. That is what a note does at its end.
+    @Test(arguments: [(1, 0.5), (0.5, 1)]) func lastFrame(gender: Double, breathiness: Double) throws {
+        let recording = Recording()
+        var segment = Self.segment(at: 0)
+        (segment.fade_out, segment.modulation, segment.gender, segment.breathiness) = (0, 0, gender, breathiness)
+        let phrase = try #require(PhraseCreate(441, 0)), note = try #require(PhraseCreate(441, 0))
+        defer { [phrase, note].forEach(PhraseFree) }
+        let added = add(segment, of: recording, to: phrase)
+        #expect(added.result == kPhraseOk)
+        recording.withSource { source in
+            var range = added.range
+            #expect(PhraseSetNote(note, &source, &segment, &range, added.analysis, 2, PhraseFrameCount(phrase)) == kPhraseOk)
+        }
+        for each in [phrase, note] { #expect(PhraseSetPitch(each, [220], 1) == kPhraseOk) }
+        let ends = [phrase, note].map { synthesize($0).suffix(2000) }
+        #expect(zip(ends[0], ends[1]).allSatisfy { abs($0 - $1) < 1e-5 })
+    }
+
+    /// Divided in 64 bits, as OpenUtau does. The analysis can make much of the last bit.
+    @Test func gain() {
+        let recording = Recording()
+        recording.withSource { source in
+            var segment = Self.segment(at: 0)
+            let peak = recording.samples[(18 * 441)..<(102 * 441)].lazy.map(abs).max()!
+            let weight = Float(1 / (1 + exp(-5.0)))
+            let level = Double(peak * weight + source.peak * (1 - weight))
+            for amount: Int32 in 0...100 {
+                segment.normalize = amount
+                var range = PhraseRange()
+                #expect(PhraseFindRange(&source, &segment, &range) == kPhraseOk)
+                #expect(range.gain == Float(pow(0.5 / level, Double(amount) * 0.01)))
+            }
+        }
+    }
 }

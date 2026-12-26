@@ -128,7 +128,7 @@ double levelingGain(const std::vector<float> &samples, const double *f0, int64_t
     const float weight = static_cast<float>(1 / (1 + std::exp(5 - 10 * voiced)));
     const float level = peak * weight + filePeak * (1 - weight);
     if (level < 1e-3f) return 1;
-    return std::pow(static_cast<double>(0.5f / level), static_cast<double>(amount) * 0.01);
+    return std::pow(0.5 / static_cast<double>(level), static_cast<double>(amount) * 0.01);
 }
 
 /// What a frame of the stretched sound takes from the analyzed range: between `index` and `next`, `t` of the way.
@@ -465,6 +465,8 @@ PhraseResult PhraseSetPitch(Phrase *phrase, const double *f0, int32_t count) {
         const int64_t to = frames - 1, from = frames - 2;
         phrase->f0[to] = phrase->f0[from];
         phrase->stretch[to] = phrase->stretch[from];
+        phrase->gender[to] = phrase->gender[from];
+        phrase->breathiness[to] = phrase->breathiness[from];
         for (auto *values : {&phrase->spectrum, &phrase->aperiodicity, &phrase->harmonic}) {
             if (!values->empty()) std::copy_n(values->begin() + from * kBins, kBins, values->begin() + to * kBins);
         }
