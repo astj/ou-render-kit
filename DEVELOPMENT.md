@@ -18,18 +18,26 @@ swift test --sanitize address
 swift test --sanitize thread
 ```
 
-On Linux, use `ASAN_OPTIONS=detect_leaks=0 swift test --sanitize address` if XCTest itself reports leaks.
+On Linux, XCTest itself leaks. Use `swift test --sanitize address --disable-xctest` there; the tests do not need XCTest.
 
-Rebuild `wasm/ou-render.wasm` with Zig 0.17.1 and commit it with the source change. Run the commands below from the repository root.
+Rebuild `wasm/ou-render.wasm` and commit it with the source change. This needs Node.js and the version of Zig that
+[wasm/requirements.txt](wasm/requirements.txt) pins. Install Zig once, and again when that file changes:
 
 ```sh
-wasm/build.sh
+python3 -m venv .venv
+.venv/bin/pip install -r wasm/requirements.txt
+```
+
+Then run these from the repository root.
+
+```sh
+ZIG=".venv/bin/python -m ziglang" wasm/build.sh
 node wasm/test-phrase.mjs
 node wasm/test-separation.mjs
 node wasm/test.mjs
 ```
 
-With Zig installed via `pip install ziglang==0.17.1`, use `ZIG="python3 -m ziglang" wasm/build.sh`.
+Without `ZIG`, the script takes `zig` from the `PATH`. It stops if the version is another one.
 `wasm/build.sh` also writes `wasm/ou-render.LICENSES.txt`. After a change to the notices or licenses alone, run
 `node wasm/build-licenses.mjs` and commit the result. Do not edit the file by hand.
 
@@ -38,9 +46,14 @@ To compare synthesis against OpenUtau's bundled worldline.wasm, run `node wasm/c
 The CLASSIC tests use synthetic audio. Native and wasm outputs should match for simple and convergence.
 Coalesce and Hifisampler allow small rounding differences from math library functions.
 
+For every pull request and push to `main`, [CI](.github/workflows/ci.yml) runs the Swift tests on Linux, builds the package
+with the oldest supported Swift version, and fails if the files in `wasm/` do not match a fresh build. The
+[wasm tests](.github/workflows/wasm.yml) and the comparison with OpenUtau run when `wasm/` or a test fixture changes.
+Nothing is built for Apple platforms, so run `swift test` on a Mac as well.
+
 ## Updating upstream code
 
-The OpenUtau import and ports are based on `edd6c4a`. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
+The OpenUtau import and ports are based on `edd6c4a`, which the wasm workflow names too. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
 before updating. Keep the independent `natural_spline` implementation in place of upstream's GPL spline.h, and preserve WORLD's
 thread-local random state for parallel synthesis.
 

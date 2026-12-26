@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  swift:
+    name: swift test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plain
+          # XCTest leaks on Linux. All tests use Swift Testing, so leaks can still be looked for without it.
+          - name: address sanitizer
+            options: --sanitize address --disable-xctest
+          - name: thread sanitizer
+            options: --sanitize thread
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: swift test ${{ matrix.options }}
+
+  swift-minimum:
+    name: swift build (oldest supported version)
+    runs-on: ubuntu-24.04
+    # The swift-tools-version of Package.swift.
+    container: swift:6.0-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: swift build
+
+  # Runs for every change, as most of what goes into the wasm is outside of wasm/.
+  wasm-up-to-date:
+    name: wasm is up to date
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Install Zig
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r wasm/requirements.txt
+      - name: Build
+        run: ZIG=".venv/bin/python -m ziglang" wasm/build.sh
+      - name: Compare with the committed files
+        run: |
+          git diff --stat --exit-code -- wasm || {
+            echo '::error::Files in wasm/ do not match their sources. Run wasm/build.sh and commit the result.'
+            exit 1
+          }

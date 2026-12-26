@@ -1,0 +1,52 @@
+name: Wasm
+
+# Tests the committed ou-render.wasm. The CI workflow checks that it matches its sources, so a change to them comes with one
+# in wasm/.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - wasm/**
+      - '**/Fixtures/**'
+      - .github/workflows/wasm.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: wasm tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - run: node wasm/test-phrase.mjs
+      - run: node wasm/test-separation.mjs
+      - run: node wasm/test.mjs
+
+  compare:
+    name: same sound as OpenUtau
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: openutau/OpenUtau
+          # The commit in THIRD_PARTY_NOTICES.md.
+          ref: edd6c4aa43b6810228d7ef8b420c3de1c81fa0f1
+          path: upstream
+          sparse-checkout: runtimes/wasm
+      - run: node wasm/compare.mjs upstream
