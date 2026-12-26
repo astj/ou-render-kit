@@ -101,6 +101,16 @@ PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const Phr
 // it also completes the last frame. Nothing can be added after it.
 PhraseResult PhraseSetPitch(Phrase *phrase, const double *f0, int32_t count);
 
+// What changes over time, for each frame: added to what the segments and PhraseSynthesize say, in the same units, so 0 changes
+// nothing. NULL for what does not change.
+typedef struct PhraseCurves {
+    const double *gender, *breathiness, *tension, *voicing;
+} PhraseCurves;
+
+// To call at most once, after all segments (before or after PhraseSetPitch). Nothing can be added after it. The last value holds
+// for the rest. The sums are kept from 0 to 1.
+PhraseResult PhraseSetCurves(Phrase *phrase, const PhraseCurves *curves, int32_t count);
+
 int32_t PhraseFrameCount(const Phrase *phrase);
 // 0 where unvoiced. Stays until the phrase is changed.
 const double *PhraseF0(const Phrase *phrase);
@@ -111,6 +121,11 @@ int32_t PhraseSampleCount(const Phrase *phrase);
 PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voicing, uint64_t seed, float *output);
 
 void PhraseFree(Phrase *phrase);
+
+// Multiplies audio with gains, in a straight line from each to the next: gains[i] at sample ends[i - 1] (0 for the first),
+// gains[i + 1] at ends[i]. The last gain holds. `ends` are in order; those outside the audio are fine, and count as its start or
+// end.
+PhraseResult PhraseApplyGains(float *samples, int32_t sample_count, const float *gains, const int32_t *ends, int32_t gain_count);
 
 #ifdef __cplusplus
 }

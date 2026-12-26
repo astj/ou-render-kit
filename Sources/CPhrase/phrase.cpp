@@ -1,4 +1,5 @@
-// Ported from OpenUtau (MIT, Copyright (c) 2014 StAkira): Render/Worldline.cs
+// Ported from OpenUtau (MIT, Copyright (c) 2014 StAkira): Render/Worldline.cs, and
+// ApplyDynamics of Render/Renderers.cs
 #include "cphrase.h"
 
 #include <algorithm>
@@ -218,7 +219,9 @@ struct Phrase {
     double frameMs, f0Floor;
     std::vector<double> f0, spectrum, aperiodicity, harmonic, gender, breathiness, stretch, modulation;
     std::vector<uint8_t> isUsed;
-    bool isNote = false, isPitched = false;
+    bool isNote = false, isPitched = false, isCurved = false;
+    /// Empty for what does not change.
+    std::vector<double> genderCurve, breathinessCurve, tensionCurve, voicingCurve;
 
     int64_t count() const { return static_cast<int64_t>(f0.size()); }
 
@@ -253,7 +256,7 @@ namespace {
 /// What PhraseAdd and PhraseSetNote check alike.
 PhraseResult checkAnalyzed(const Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
                            const float *analysis, Frames &frames) {
-    if (!phrase || phrase->isPitched || !isSource(source) || !isSegment(segment) || !range || !analysis) return kPhraseFailed;
+    if (!phrase || phrase->isPitched || phrase->isCurved || !isSource(source) || !isSegment(segment) || !range || !analysis) return kPhraseFailed;
     if (source->hop_size != phrase->hopSize || (source->harmonics != nullptr) != phrase->hasHarmonics) return kPhraseFailed;
     const PhraseResult found = findFrames(*source, *segment, frames);
     if (found != kPhraseOk) return found;
@@ -264,6 +267,15 @@ PhraseResult checkAnalyzed(const Phrase *phrase, const PhraseSource *source, con
     const int64_t values = (frames.to - frames.from) * kBins * (phrase->hasHarmonics ? 3 : 2);
     const bool isSound = std::all_of(analysis, analysis + values, [](float value) { return value >= 0 && value <= FLT_MAX; });
     return isSound ? kPhraseOk : kPhraseFailed;
+}
+
+/// Leaves the frames alone where the curve is 0, even those out of 0...1.
+void addCurve(std::vector<double> &values, const std::vector<double> &curve) {
+    if (curve.empty()) return;
+    for (size_t i = 0; i < values.size(); i++) {
+        const double change = curve[std::min(i, curve.size() - 1)];
+        if (change != 0) values[i] = std::min(std::max(values[i] + change, 0.0), 1.0);
+    }
 }
 
 }  // namespace
@@ -478,6 +490,30 @@ PhraseResult PhraseSetPitch(Phrase *phrase, const double *f0, int32_t count) {
     return kPhraseOk;
 }
 
+PhraseResult PhraseSetCurves(Phrase *phrase, const PhraseCurves *curves, int32_t count) {
+    if (!phrase || phrase->isCurved || !curves || count < 0) return kPhraseFailed;
+    const double *const given[] = {curves->gender, curves->breathiness, curves->tension, curves->voicing};
+    for (const double *values : given) {
+        if (values && !std::all_of(values, values + count, isSane)) return kPhraseFailed;
+    }
+    // No frames come after this, so more values are of no use.
+    const int64_t used = std::min<int64_t>(count, phrase->count());
+    std::vector<double> copies[4];
+    if (!attempt([&] {
+            for (int i = 0; i < 4; i++) {
+                if (given[i]) copies[i].assign(given[i], given[i] + used);
+            }
+        })) {
+        return kPhraseFailed;
+    }
+    phrase->genderCurve.swap(copies[0]);
+    phrase->breathinessCurve.swap(copies[1]);
+    phrase->tensionCurve.swap(copies[2]);
+    phrase->voicingCurve.swap(copies[3]);
+    phrase->isCurved = true;
+    return kPhraseOk;
+}
+
 int32_t PhraseFrameCount(const Phrase *phrase) { return phrase ? static_cast<int32_t>(phrase->count()) : 0; }
 
 const double *PhraseF0(const Phrase *phrase) { return phrase ? phrase->f0.data() : nullptr; }
@@ -499,7 +535,12 @@ PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voici
     }
     bool isFinite = true;
     const bool hadMemory = attempt([&] {
-        std::vector<double> y(samples), tensions(count, bounded(tension)), voicings(count, voicing), gender = phrase->gender;
+        std::vector<double> y(samples), tensions(count, bounded(tension)), voicings(count, voicing), gender = phrase->gender,
+            breathiness = phrase->breathiness;
+        addCurve(gender, phrase->genderCurve);
+        addCurve(breathiness, phrase->breathinessCurve);
+        addCurve(tensions, phrase->tensionCurve);
+        addCurve(voicings, phrase->voicingCurve);
         for (double &value : gender) value = bounded(value);
         // The engine does not write to what is cast here, except to the spectrum when it shifts the gender (and in R1.1,
         // which copies it first).
@@ -507,13 +548,13 @@ PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voici
         if (phrase->hasHarmonics) {
             WorldSynthesisContinuousNoise(writable(phrase->f0), count, writable(phrase->spectrum), writable(phrase->harmonic),
                                           writable(phrase->aperiodicity), writable(phrase->stretch), kFftSize, phrase->hopSize, kSampleRate,
-                                          seed, y.data(), gender.data(), tensions.data(), writable(phrase->breathiness), voicings.data());
+                                          seed, y.data(), gender.data(), tensions.data(), breathiness.data(), voicings.data());
         } else {
             std::vector<double> copy;
             if (std::any_of(gender.begin(), gender.end(), shifts)) copy = phrase->spectrum;
             WorldSynthesis(writable(phrase->f0), count, copy.empty() ? writable(phrase->spectrum) : copy.data(), false,
                            static_cast<int>(kBins), writable(phrase->aperiodicity), false, kFftSize, phrase->frameMs, kSampleRate, y.data(),
-                           gender.data(), tensions.data(), writable(phrase->breathiness), voicings.data());
+                           gender.data(), tensions.data(), breathiness.data(), voicings.data());
         }
         for (int32_t i = 0; i < samples; i++) {
             const bool fits = std::fabs(y[i]) <= FLT_MAX;
@@ -525,3 +566,20 @@ PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voici
 }
 
 void PhraseFree(Phrase *phrase) { delete phrase; }
+
+PhraseResult PhraseApplyGains(float *samples, int32_t sample_count, const float *gains, const int32_t *ends, int32_t gain_count) {
+    if (sample_count < 0 || gain_count < 0 || (!samples && sample_count > 0) || ((!gains || !ends) && gain_count > 0)) return kPhraseFailed;
+    if (gain_count == 0) return kPhraseOk;
+    if (!std::all_of(gains, gains + gain_count, isSane) || !std::is_sorted(ends, ends + gain_count)) return kPhraseFailed;
+    int32_t start = 0;
+    for (int32_t i = 0; i < gain_count; i++) {
+        const int32_t end = std::min(std::max(ends[i], 0), sample_count);
+        const float a = gains[i], b = i + 1 < gain_count ? gains[i + 1] : a;
+        for (int32_t j = start; j < end; j++) {
+            samples[j] *= a + (b - a) * static_cast<float>(j - start) / static_cast<float>(end - start);
+        }
+        start = end;
+    }
+    for (int32_t j = start; j < sample_count; j++) samples[j] *= gains[gain_count - 1];
+    return kPhraseOk;
+}

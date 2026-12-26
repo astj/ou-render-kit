@@ -11,7 +11,7 @@
 
 - Swift: `CWorldline` を依存に加える。関数は `Sources/CWorldline/include/cworldline.h` にある。
 - Swift で、倍音と雑音を分けるネットワーク（hnsep）の前後の計算も使うとき: `CSeparation` を依存に加える。関数は `Sources/CSeparation/include/cseparation.h` にある。OpenUtau の C# のコードを C++ に移植したもので、WORLDLINE-R1.1 と Hifisampler が使う。モデルと、それを動かす部分は入っていない。
-- Swift で、素材を分析して切り貼りし、フレーズをまとめて合成するとき: `CPhrase` を依存に加える。関数は `Sources/CPhrase/include/cphrase.h` にある。OpenUtau の WORLDLINE-R / R1.1 の、使う範囲の決定・伸縮・クロスフェードを C++ に移植したもの。
+- Swift で、素材を分析して切り貼りし、フレーズをまとめて合成するとき: `CPhrase` を依存に加える。関数は `Sources/CPhrase/include/cphrase.h` にある。OpenUtau の WORLDLINE-R / R1.1 の、使う範囲の決定・伸縮・クロスフェードと、時間変化のカーブと音量の適用を C++ に移植したもの。
 - WebAssembly: `wasm/worldline.wasm` を使う。同じ関数と `malloc` / `free` を公開している。`wasm/build.sh` で作り直せる。
 - `swift test`、`node wasm/test-separation.mjs`、`node wasm/test-phrase.mjs` で、`CSeparation` と `CPhrase` を確かめる。
 - `node wasm/compare.mjs <OpenUtau のフォルダ>` で、合成の出力が本家の wasm と一致することを確かめる。

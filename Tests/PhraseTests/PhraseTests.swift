@@ -257,4 +257,174 @@ struct PhraseTests {
             }
         }
     }
+
+    // MARK: Curves
+
+    private enum Kind: CaseIterable { case plain, harmonic, note }
+
+    /// Two segments, or a note, before the pitch.
+    private func unpitched(_ kind: Kind, gender: Double = 0.5, breathiness: Double = 0.5) throws -> OpaquePointer {
+        let harmonics = kind == .harmonic
+        let recording = Recording(hop: harmonics ? 220 : 441)
+        let phrase = try #require(PhraseCreate(Int32(recording.hop), harmonics ? 1 : 0))
+        var segment = Self.segment(at: 0)
+        (segment.gender, segment.breathiness) = (gender, breathiness)
+        if kind == .note {
+            recording.withSource { source in
+                var range = PhraseRange()
+                #expect(PhraseFindRange(&source, &segment, &range) == kPhraseOk)
+                var analysis = [Float](repeating: 0, count: Int(PhraseAnalysisSize(&source, &range)))
+                #expect(PhraseAnalyze(&source, &range, &analysis) == kPhraseOk)
+                #expect(PhraseSetNote(phrase, &source, &segment, &range, analysis, 0, 60) == kPhraseOk)
+            }
+        } else {
+            for position in [0.0, 500] {
+                segment.position = position
+                #expect(add(segment, of: recording, to: phrase, harmonics: harmonics).result == kPhraseOk)
+            }
+        }
+        return phrase
+    }
+
+    private func setCurves(_ phrase: OpaquePointer, gender: [Double]? = nil, breathiness: [Double]? = nil, tension: [Double]? = nil,
+                           voicing: [Double]? = nil) -> PhraseResult {
+        let given = [gender, breathiness, tension, voicing]
+        let copies = given.map { values in
+            values.map { values in
+                let copy = UnsafeMutableBufferPointer<Double>.allocate(capacity: values.count)
+                _ = copy.initialize(from: values)
+                return copy
+            }
+        }
+        defer { copies.forEach { $0?.deallocate() } }
+        let pointers = copies.map { $0.flatMap { UnsafePointer($0.baseAddress) } }
+        var curves = PhraseCurves(gender: pointers[0], breathiness: pointers[1], tension: pointers[2], voicing: pointers[3])
+        return PhraseSetCurves(phrase, &curves, Int32(given.compactMap { $0?.count }.max() ?? 0))
+    }
+
+    private func isClose(_ a: [Float], _ b: [Float]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-5 }
+    }
+
+    @Test(arguments: Kind.allCases) private func curvesOfZero(kind: Kind) throws {
+        let without = try unpitched(kind, gender: 0.7, breathiness: 0.3), with = try unpitched(kind, gender: 0.7, breathiness: 0.3)
+        let empty = try unpitched(kind, gender: 0.7, breathiness: 0.3)
+        defer { [without, with, empty].forEach(PhraseFree) }
+        #expect(setCurves(with, gender: [0], breathiness: [0], tension: [0], voicing: [0]) == kPhraseOk)
+        #expect(setCurves(empty, gender: [], voicing: []) == kPhraseOk)
+        for each in [without, with, empty] { #expect(PhraseSetPitch(each, [220], 1) == kPhraseOk) }
+        for tension in [0.5, 0.8] {
+            let expected = synthesize(without, tension: tension)
+            #expect(synthesize(with, tension: tension) == expected)
+            #expect(synthesize(empty, tension: tension) == expected)
+        }
+    }
+
+    @Test(arguments: Kind.allCases) private func constantCurves(kind: Kind) throws {
+        let plain = try unpitched(kind)
+        let gender = (try unpitched(kind, gender: 0.75), try unpitched(kind))
+        let breathiness = (try unpitched(kind, breathiness: 0.75), try unpitched(kind))
+        let tension = try unpitched(kind), most = try unpitched(kind)
+        let all = [plain, gender.0, gender.1, breathiness.0, breathiness.1, tension, most]
+        defer { all.forEach(PhraseFree) }
+        #expect(setCurves(gender.1, gender: [0.25]) == kPhraseOk)
+        #expect(setCurves(breathiness.1, breathiness: [0.25]) == kPhraseOk)
+        #expect(setCurves(tension, tension: [0.25]) == kPhraseOk)
+        #expect(setCurves(most, tension: [7]) == kPhraseOk)
+        for each in all { #expect(PhraseSetPitch(each, [220], 1) == kPhraseOk) }
+        let unchanged = synthesize(plain)
+        for (expected, phrase) in [gender, breathiness] {
+            let audio = synthesize(phrase)
+            #expect(isClose(audio, synthesize(expected)))
+            #expect(!isClose(audio, unchanged))
+        }
+        #expect(isClose(synthesize(tension), synthesize(plain, tension: 0.75)))
+        #expect(!isClose(synthesize(tension), unchanged))
+        #expect(isClose(synthesize(most), synthesize(plain, tension: 1)), "kept from 0 to 1")
+    }
+
+    @Test(arguments: Kind.allCases) private func voicingCurve(kind: Kind) throws {
+        let without = try unpitched(kind), with = try unpitched(kind)
+        defer { [without, with].forEach(PhraseFree) }
+        let half = Int(PhraseFrameCount(with)) / 2
+        #expect(setCurves(with, voicing: [Double](repeating: 0, count: half) + [-1]) == kPhraseOk)
+        for each in [without, with] { #expect(PhraseSetPitch(each, [220], 1) == kPhraseOk) }
+        let expected = synthesize(without), audio = synthesize(with)
+        // A pulse reaches half a transform to each side.
+        let middle = half * (kind == .harmonic ? 220 : 441)
+        #expect(audio[..<(middle - 1500)] == expected[..<(middle - 1500)])
+        #expect(peak(Array(audio[(middle + 1500)...])) < 0.5 * peak(Array(expected[(middle + 1500)...])))
+    }
+
+    @Test(arguments: Kind.allCases) private func curvesBeforeOrAfterPitch(kind: Kind) throws {
+        let phrases = [try unpitched(kind), try unpitched(kind)]
+        defer { phrases.forEach(PhraseFree) }
+        let ramp = (0..<Int(PhraseFrameCount(phrases[0]))).map { 0.004 * Double($0) }
+        let set = { self.setCurves($0, gender: ramp, breathiness: ramp, tension: ramp, voicing: ramp.map { -$0 }) }
+        #expect(set(phrases[0]) == kPhraseOk)
+        for each in phrases { #expect(PhraseSetPitch(each, [220], 1) == kPhraseOk) }
+        #expect(set(phrases[1]) == kPhraseOk)
+        #expect(synthesize(phrases[0]) == synthesize(phrases[1]))
+    }
+
+    @Test func badCurves() throws {
+        let phrase = try unpitched(.plain), without = try unpitched(.plain)
+        defer { [phrase, without].forEach(PhraseFree) }
+        var none = PhraseCurves()
+        #expect(PhraseSetCurves(nil, &none, 0) == kPhraseFailed)
+        #expect(PhraseSetCurves(phrase, nil, 0) == kPhraseFailed)
+        #expect(PhraseSetCurves(phrase, &none, -1) == kPhraseFailed)
+        for bad in [Double.nan, .infinity, -.infinity] {
+            #expect(setCurves(phrase, gender: [0.1, bad]) == kPhraseFailed)
+            #expect(setCurves(phrase, breathiness: [bad, 0.1]) == kPhraseFailed)
+            #expect(setCurves(phrase, gender: [0.1], tension: [bad]) == kPhraseFailed)
+            #expect(setCurves(phrase, gender: [0.1], voicing: [bad]) == kPhraseFailed)
+        }
+        #expect(synthesize(phrase) == synthesize(without), "nothing has changed")
+        #expect(add(Self.segment(at: 700), of: Recording(), to: phrase).result == kPhraseOk, "nor is it closed")
+        #expect(setCurves(phrase, gender: [0.1]) == kPhraseOk)
+        #expect(setCurves(phrase, gender: [0.1]) == kPhraseFailed, "only once")
+        #expect(add(Self.segment(at: 700), of: Recording(), to: phrase).result == kPhraseFailed, "nothing after it")
+
+        let note = try #require(PhraseCreate(441, 0))
+        defer { PhraseFree(note) }
+        #expect(PhraseSetCurves(note, &none, 0) == kPhraseOk)
+        Recording().withSource { source in
+            var segment = Self.segment(at: 0), range = PhraseRange()
+            #expect(PhraseFindRange(&source, &segment, &range) == kPhraseOk)
+            var analysis = [Float](repeating: 0, count: Int(PhraseAnalysisSize(&source, &range)))
+            #expect(PhraseAnalyze(&source, &range, &analysis) == kPhraseOk)
+            #expect(PhraseSetNote(note, &source, &segment, &range, analysis, 0, 60) == kPhraseFailed)
+        }
+    }
+
+    @Test func gains() {
+        func applied(_ gains: [Float], _ ends: [Int32], to samples: [Float] = [Float](repeating: 2, count: 8)) -> [Float]? {
+            var samples = samples
+            let before = samples
+            let result = PhraseApplyGains(&samples, Int32(samples.count), gains, ends, Int32(gains.count))
+            if result != kPhraseOk { #expect(result == kPhraseFailed && samples == before) }
+            return result == kPhraseOk ? samples : nil
+        }
+        // From 0 to 1 in four samples, from 1 to 0.5 in two, then 0.5.
+        #expect(applied([0, 1, 0.5], [4, 6, 7]) == [0, 0.5, 1, 1.5, 2, 1.5, 1, 1])
+        #expect(applied([0, 1, 0.5], [4, 6, .max]) == [0, 0.5, 1, 1.5, 2, 1.5, 1, 1])
+        #expect(applied([0, 1, 3], [8, 100, .max]) == [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75])
+        #expect(applied([9, 9, 0, 1], [.min, -1, 4, 4]) == [0, 0.5, 1, 1.5, 2, 2, 2, 2], "before the audio")
+        #expect(applied([0.5], [0]) == [Float](repeating: 1, count: 8))
+        #expect(applied([], []) == [Float](repeating: 2, count: 8))
+        #expect(applied([1], [5], to: []) == [])
+
+        #expect(applied([1, .nan], [4, 8]) == nil)
+        #expect(applied([.infinity, 1], [4, 8]) == nil)
+        #expect(applied([0, 1, 0], [4, 3, 8]) == nil)
+        var samples: [Float] = [2]
+        #expect(PhraseApplyGains(&samples, -1, [0], [1], 1) == kPhraseFailed)
+        #expect(PhraseApplyGains(&samples, 1, [0], [1], -1) == kPhraseFailed)
+        #expect(PhraseApplyGains(nil, 1, [0], [1], 1) == kPhraseFailed)
+        #expect(PhraseApplyGains(&samples, 1, nil, [1], 1) == kPhraseFailed)
+        #expect(PhraseApplyGains(&samples, 1, [0], nil, 1) == kPhraseFailed)
+        #expect(samples == [2])
+        #expect(PhraseApplyGains(nil, 0, nil, nil, 0) == kPhraseOk)
+    }
 }
