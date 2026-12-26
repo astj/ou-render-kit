@@ -3,6 +3,7 @@
 
 #include <vector>
 
+#include "attempt.h"
 #include "coalesce.h"
 #include "numbers.h"
 #include "phase.h"
@@ -42,21 +43,6 @@ void mix(const OuWavtoolNote &note, int64_t offset, const float *samples, int64_
     }
 }
 
-/// Memory can run out. Where there are no exceptions, the program ends then.
-template <typename Body>
-bool attempt(Body body) {
-#if defined(__cpp_exceptions)
-    try {
-        body();
-    } catch (...) {
-        return false;
-    }
-#else
-    body();
-#endif
-    return true;
-}
-
 }  // namespace
 
 void OuWavtoolFrequencyPositions(const OuWavtoolNote *note, int32_t count, int32_t positions[2]) {
@@ -69,13 +55,13 @@ void OuWavtoolFrequencyPositions(const OuWavtoolNote *note, int32_t count, int32
 OuWavtool *OuWavtoolCreate(OuWavtoolKind kind) {
     if (kind != OU_WAVTOOL_CONVERGENCE && kind != OU_WAVTOOL_COALESCE && kind != OU_WAVTOOL_SIMPLE) return nullptr;
     OuWavtool *tool = nullptr;
-    attempt([&] { tool = new OuWavtool{kind, {}, {}, {}}; });
+    ou::attempt([&] { tool = new OuWavtool{kind, {}, {}, {}}; });
     return tool;
 }
 
 int32_t OuWavtoolAdd(OuWavtool *tool, const OuWavtoolNote *note, const float *samples, int32_t count) {
     if (!isUsable(*note, samples, count)) return 0;
-    return attempt([&] {
+    return ou::attempt([&] {
         if (tool->kind == OU_WAVTOOL_COALESCE) {
             tool->coalesce.add(*note, samples, count, tool->output);
             return;

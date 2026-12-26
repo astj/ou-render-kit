@@ -7,9 +7,9 @@ zig=${ZIG:-zig}
 
 exports=(malloc free)
 for header in Sources/*/include/*.h; do
-    exports+=($(grep -oE '\bOu[A-Za-z]+\(' "$header" | tr -d '(' | sort -u))
+    exports+=($(grep -oE '\bOu[A-Za-z0-9]+\(' "$header" | tr -d '(' | sort -u))
 done
 $zig c++ --target=wasm32-wasi -std=c++17 -O3 -DNDEBUG -fno-exceptions -fno-rtti -mexec-model=reactor -s \
-    Sources/*/*.cpp -ISources/COuWavtool/include -o wasm/ou-classic.wasm "${exports[@]/#/-Wl,--export=}"
+    Sources/*/*.cpp -ISources/Shared -ISources/COuWavtool/include -ISources/COuHifisampler/include -o wasm/ou-classic.wasm "${exports[@]/#/-Wl,--export=}"
 chmod 644 wasm/ou-classic.wasm
 ls -l wasm/ou-classic.wasm
