@@ -49,14 +49,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
+      - &node
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
-      - name: Install Zig
+      - &zig
+        name: Install Zig
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes -r wasm/requirements.txt
-      - name: Build
+      - &build
+        name: Build
         run: ZIG=".venv/bin/python -m ziglang" wasm/build.sh
       - name: Compare with the committed files
         run: |
@@ -64,3 +67,25 @@ jobs:
             echo '::error::Files in wasm/ do not match their sources. Run wasm/build.sh and commit the result.'
             exit 1
           }
+
+  # Changes that each came with the right files can still leave the wrong ones on main together. Pull requests just fail.
+  update-wasm:
+    name: open a pull request to update the wasm
+    needs: wasm-up-to-date
+    if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - *node
+      - *zig
+      - *build
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/update-wasm.sh
