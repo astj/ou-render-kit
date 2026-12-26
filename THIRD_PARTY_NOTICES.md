@@ -1,19 +1,35 @@
 # Third-party notices
 
-The code here is the work of others, but for the changes listed below, `wasm/` and the build files, which are MIT
-licensed (see [LICENSE](LICENSE)). Whatever is built from it has to come with this file.
+Original ou-render-kit code, including `Sources/Shared` and the build scripts, is covered by the root [MIT license](LICENSE).
+The components below retain their upstream licenses and notices.
+
+Include this notice and the root license when distributing builds. For a build containing
+`COuHifisampler`, also include the full [Apache License 2.0](Hifisampler/LICENSE).
+For either bundled wasm binary, include the [musl](wasm/licenses/musl.txt) and
+[cloudlibc](wasm/licenses/cloudlibc.txt) notices from the Zig runtime.
+
+| SwiftPM product | Third-party components used | Included in |
+| --- | --- | --- |
+| CWorldline | OpenUtau, WORLD (including Ooura FFT), libpyin and its bundled libgvps | `worldline.wasm` |
+| CPhrase | OpenUtau and the dependencies of CWorldline | `worldline.wasm` |
+| CSeparation | OpenUtau and WORLD (including Ooura FFT) | `worldline.wasm` |
+| COuWavtool | OpenUtau and NWaves | `ou-classic.wasm` |
+| COuHifisampler | OpenUtau, hifisampler, SingingVocoders, librosa and ciglet | `ou-classic.wasm` |
 
 ## OpenUtau
 
 <https://github.com/openutau/OpenUtau>, commit `edd6c4a`
 
-- `Sources/CWorldline` is `cpp/worldline` of OpenUtau.
-- `Sources/CSeparation` is a C++ port of `OpenUtau.Core/Analysis/Hnsep.cs`, without what runs the network.
-- `Sources/CPhrase` is a C++ port of the phrase synthesis in `OpenUtau.Core/Render/Worldline.cs`, and of
+- `OpenUtau/CWorldline` is `cpp/worldline` of OpenUtau.
+- `OpenUtau/CSeparation` is a C++ port of `OpenUtau.Core/Analysis/Hnsep.cs`, without what runs the network.
+- `OpenUtau/CPhrase` is a C++ port of the phrase synthesis in `OpenUtau.Core/Render/Worldline.cs`, and of
   `ApplyDynamics` in `OpenUtau.Core/Render/Renderers.cs`, `AddDirects` in `OpenUtau.Core/Classic/WorldlineRenderer.cs` and
   `ApplyEnvelope` in `OpenUtau.Core/Classic/ResamplerItem.cs`.
 
-Local changes:
+- `OpenUtau/COuWavtool` ports the wavtools of OpenUtau's CLASSIC renderer.
+- `Hifisampler/COuHifisampler` ports its Hifisampler resampler.
+
+Local changes in `OpenUtau/CWorldline`:
 
 - The third-party `spline.h` is not used. `worldline/common/natural_spline.{h,cpp}` is an independent replacement.
 - Debug-only code that writes `.npy` files is removed, as are the unused audio output, tests and build files.
@@ -48,7 +64,7 @@ SOFTWARE.
 
 <https://github.com/mmorise/World>, commit `f8dd5fb`, with OpenUtau's `world.patch` applied
 
-- `Sources/CWorld`
+- `Vendor/WORLD`
 
 Local changes:
 
@@ -98,11 +114,50 @@ Local changes:
 /* ----------------------------------------------------------------- */
 ```
 
+### Ooura FFT
+
+`Vendor/WORLD/fft.cpp` combines FFT routines by Takuya Ooura with wrappers by M. Morise.
+Copyright Takuya OOURA, 1996-2001. Ooura permits use, copying, modification and distribution for any
+purpose, including commercial use, without fee, and asks that modifications reference the
+[original FFT package](https://www.kurims.kyoto-u.ac.jp/~ooura/fft.html).
+
+### WORLD macro definitions
+
+`Vendor/WORLD/include/world/macrodefinitions.h` carries this separate notice.
+
+```
+Copyright (c) 2008-2011 The Department of Arts and Culture,
+The Government of the Republic of South Africa.
+
+Contributors:  Meraka Institute, CSIR, South Africa.
+               Giulio Paci.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+
+MODIFIED: Giulio Paci
+DATE    : 22 January 2016
+```
+
 ## libpyin
 
 <https://github.com/Sleepwalking/libpyin>, commit `b381353`, with OpenUtau's `libpyin.patch` applied
 
-- `Sources/CPyin`
+- `Vendor/libpyin`
 
 Local change: `pyin.h` defaults `FP_TYPE` to `double` and declares C linkage for C++. The test program and its
 `external` folder are left out.
@@ -141,7 +196,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 <https://github.com/Sleepwalking/libgvps>, commit `2f1b410`
 
-- `Sources/CPyin/libgvps`
+- `Vendor/libpyin/libgvps`
 
 ```
 Copyright (c) 2015, Kanru Hua
@@ -173,8 +228,136 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Only in `wasm/worldline.wasm`
+## NWaves
 
-It contains parts of the C and C++ libraries that come with Zig. Those of LLVM and wasi-libc need no notice in binaries
-(LLVM exception to the Apache License 2.0). Those of [musl](wasm/licenses/musl.txt) (MIT) and
-[cloudlibc](wasm/licenses/cloudlibc.txt) (BSD-2-Clause) do.
+<https://github.com/ar1st0crat/NWaves>
+
+The zero-phase peak filter in `OpenUtau/COuWavtool/phase.cpp` is based on NWaves.
+
+```
+MIT License
+
+Copyright (c) 2017 Tim
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## hifisampler
+
+<https://github.com/openhachimi/hifisampler>
+
+OpenUtau's Hifisampler is a port of it. It is under the Apache License 2.0; see
+[LICENSE](Hifisampler/LICENSE). The files in `Hifisampler/COuHifisampler` that come from it say what was changed.
+
+The neural network models used by Hifisampler are distributed separately.
+
+## SingingVocoders
+
+<https://github.com/openvpi/SingingVocoders>
+
+The mel spectrogram in `Hifisampler/COuHifisampler/mel.cpp` is from there.
+
+```
+MIT License
+
+Copyright (c) 2023 Team OpenVPI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## librosa
+
+<https://github.com/librosa/librosa>
+
+The mel bands in `Hifisampler/COuHifisampler/mel.cpp` follow it.
+
+```
+Copyright (c) 2013--2026, librosa development team.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+## ciglet
+
+<https://github.com/Sleepwalking/ciglet>
+
+The model of the glottal source in `Hifisampler/COuHifisampler/glottal.cpp` is ported from it.
+
+```
+Copyright (c) 2016-2019, Kanru Hua
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+may be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Zig runtime in both wasm binaries
+
+`wasm/worldline.wasm` and `wasm/ou-classic.wasm` include parts of the C and C++ runtime libraries
+shipped with Zig. The LLVM exception to Apache-2.0 covers the embedded LLVM and applicable
+wasi-libc runtime portions. The separate musl and cloudlibc notices are included in
+[wasm/licenses](wasm/licenses).
