@@ -1,0 +1,117 @@
+#pragma once
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Makes phrases as WORLDLINE-R and R1.1 of OpenUtau do: parts of recordings are analyzed, stretched, cross-faded as WORLD
+// features, and synthesized in one go. All audio is mono, at 44100 Hz, and all times are in milliseconds.
+//
+//     Phrase *phrase = PhraseCreate(441, 0);
+//     for (each segment, in order) {
+//         PhraseRange range;
+//         if (PhraseFindRange(&source, &segment, &range) != kPhraseOk) ...
+//         // Worth keeping for other segments with the same source and range: this is what takes the most time.
+//         float *analysis = malloc(PhraseAnalysisSize(&source, &range) * sizeof(float));
+//         PhraseAnalyze(&source, &range, analysis);
+//         PhraseAdd(phrase, &source, &segment, &range, analysis);
+//     }
+//     PhraseSetPitch(phrase, f0, count);
+//     float *output = malloc(PhraseSampleCount(phrase) * sizeof(float));
+//     PhraseSynthesize(phrase, 0.5, 1, 0, output);
+//     PhraseFree(phrase);
+//
+// Every function can be called from any thread, but one `Phrase` only from one at a time. The library keeps no pointers to
+// what it is given.
+
+enum { kPhraseBins = 1025 };
+
+typedef enum PhraseResult {
+    kPhraseOk = 1,
+    // The segment leaves nothing of the recording.
+    kPhraseEmpty = 0,
+    // Not all of what the segment uses is in the part of the recording that was given.
+    kPhraseMissing = -1,
+    // Values that are not finite or out of any range, a range of another segment, or no memory.
+    kPhraseFailed = -2,
+} PhraseResult;
+
+// A recording, or a part of it. A frame is `hop_size` samples long: 441 for WORLDLINE-R, 220 for R1.1.
+typedef struct PhraseSource {
+    const float *samples;
+    // The harmonic part of the samples, for R1.1. NULL for R.
+    const float *harmonics;
+    // For each frame; 0 where unvoiced.
+    const double *f0;
+    // The mean of the voiced frames of the whole recording; 0 when there are none.
+    double average_f0;
+    int32_t hop_size;
+    // Where the samples and the pitch given here start.
+    int32_t first_frame;
+    int32_t sample_count;
+    int32_t frame_count;
+    // Of the whole recording.
+    int32_t total_samples;
+    int32_t total_frames;
+    float peak;
+} PhraseSource;
+
+typedef struct PhraseSegment {
+    // In the recording, as in oto.ini. A negative cutoff counts from the offset, others from the end.
+    double offset, consonant, cutoff;
+    // What to leave out at the start of the stretched sound, and the length to stretch to with it.
+    double skip, stretched_length;
+    // Where it goes in the phrase.
+    double position, length, fade_in, fade_out;
+    // As the engine takes them: 0.5 changes nothing.
+    double gender, breathiness;
+    // Percent. `normalize` is the flag P, `modulation` how much of the recording's own ups and downs of pitch to keep.
+    int32_t velocity, volume, normalize, modulation;
+} PhraseSegment;
+
+// Frames of the whole recording, and what its samples are multiplied by.
+typedef struct PhraseRange {
+    int32_t from, to;
+    float gain;
+} PhraseRange;
+
+PhraseResult PhraseFindRange(const PhraseSource *source, const PhraseSegment *segment, PhraseRange *range);
+
+// Values in an analysis: kPhraseBins for each frame of the spectrum, then of the aperiodicity, then, with harmonics, of the
+// spectrum of the harmonic part. 0 for a range that is not in the source.
+int64_t PhraseAnalysisSize(const PhraseSource *source, const PhraseRange *range);
+PhraseResult PhraseAnalyze(const PhraseSource *source, const PhraseRange *range, float *analysis);
+
+typedef struct Phrase Phrase;
+
+// Returns NULL for a hop size out of 64...2048, or 64...1024 with harmonics, or when there is no memory. With `has_harmonics`,
+// all sources need them, and without it none can have them.
+Phrase *PhraseCreate(int32_t hop_size, int32_t has_harmonics);
+
+// Cross-fades the segment with what is there. The phrase stays as it was when this fails.
+PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range, const float *analysis);
+
+// For CLASSIC, where each note is synthesized on its own: puts frames of the stretched sound into an empty phrase, without a
+// fade. Those before its start and after its end repeat the outermost ones. What the segment says about its place in the
+// phrase is not used, and neither is `skip`. For the sound of CLASSIC, pass volume 100, normalize 0 and modulation 0.
+PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
+                           const float *analysis, int32_t first_frame, int32_t frame_count);
+
+// Puts the pitch in Hz of each frame on the voiced ones; the last value holds for the rest. To call once, after all segments:
+// it also completes the last frame. Nothing can be added after it.
+PhraseResult PhraseSetPitch(Phrase *phrase, const double *f0, int32_t count);
+
+int32_t PhraseFrameCount(const Phrase *phrase);
+// 0 where unvoiced. Stays until the phrase is changed.
+const double *PhraseF0(const Phrase *phrase);
+
+int32_t PhraseSampleCount(const Phrase *phrase);
+// `tension` and `voicing` are from 0 to 1; 0.5 and 1 change nothing. `seed` is for the noise of R1.1. Writes PhraseSampleCount
+// values.
+PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voicing, uint64_t seed, float *output);
+
+void PhraseFree(Phrase *phrase);
+
+#ifdef __cplusplus
+}
+#endif

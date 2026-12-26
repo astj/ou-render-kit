@@ -6,6 +6,7 @@ let package = Package(
     products: [
         .library(name: "CWorldline", targets: ["CWorldline"]),
         .library(name: "CSeparation", targets: ["CSeparation"]),
+        .library(name: "CPhrase", targets: ["CPhrase"]),
     ],
     targets: [
         .target(
@@ -23,8 +24,10 @@ let package = Package(
             exclude: ["LICENSE.txt"],
             cxxSettings: [.define("FP_TYPE", to: "double"), .headerSearchPath(".")]
         ),
-        .target(name: "CSeparation", dependencies: ["CWorld"]),
+        .target(name: "CSeparation", dependencies: ["CWorld"], cxxSettings: [.headerSearchPath("../Shared")]),
+        .target(name: "CPhrase", dependencies: ["CWorldline"], cxxSettings: [.headerSearchPath("../Shared")]),
         .testTarget(name: "SeparationTests", dependencies: ["CSeparation"]),
+        .testTarget(name: "PhraseTests", dependencies: ["CPhrase"]),
     ],
     cxxLanguageStandard: .cxx17
 )

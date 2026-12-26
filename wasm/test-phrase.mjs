@@ -1,0 +1,107 @@
+// Checks the functions of cphrase.h in worldline.wasm, and shows how to call them.
+// usage: node wasm/test-phrase.mjs
+import { readFileSync } from 'node:fs'
+
+const module = new WebAssembly.Module(readFileSync(new URL('worldline.wasm', import.meta.url)))
+// Only there for messages of the C++ library when the program ends.
+const imports = {}
+for (const { module: from, name } of WebAssembly.Module.imports(module)) (imports[from] ??= {})[name] = () => 8
+const kit = new WebAssembly.Instance(module, imports).exports
+kit._initialize()
+
+const BINS = 1025, HOP = 441, RATE = 44100
+const OK = 1, EMPTY = 0, MISSING = -1, FAILED = -2
+// The memory can grow with any call, so that views of it do not last.
+const view = (Type, at, count) => new Type(kit.memory.buffer, at, count)
+function place(Type, values) {
+  const at = kit.malloc(Math.max(8, values.length * Type.BYTES_PER_ELEMENT))
+  view(Type, at, values.length).set(values)
+  return at
+}
+
+// The structs: pointers and int32_t take 4 bytes, doubles are at multiples of 8.
+/** `PhraseSource`, 56 bytes. */
+function writeSource(at, { samples, harmonics = 0, f0, averageF0, hopSize, firstFrame, sampleCount, frameCount, totalSamples, totalFrames, peak }) {
+  const data = new DataView(kit.memory.buffer, at, 56)
+  data.setUint32(0, samples, true)
+  data.setUint32(4, harmonics, true)
+  data.setUint32(8, f0, true)
+  data.setFloat64(16, averageF0, true)
+  ;[hopSize, firstFrame, sampleCount, frameCount, totalSamples, totalFrames].forEach((value, i) => data.setInt32(24 + 4 * i, value, true))
+  data.setFloat32(48, peak, true)
+}
+/** `PhraseSegment`, 104 bytes. */
+function writeSegment(at, segment) {
+  const data = new DataView(kit.memory.buffer, at, 104)
+  const { offset, consonant, cutoff, skip, stretchedLength, position, length, fadeIn, fadeOut, gender, breathiness } = segment
+  ;[offset, consonant, cutoff, skip, stretchedLength, position, length, fadeIn, fadeOut, gender, breathiness]
+    .forEach((value, i) => data.setFloat64(8 * i, value, true))
+  ;[segment.velocity, segment.volume, segment.normalize, segment.modulation].forEach((value, i) => data.setInt32(88 + 4 * i, value, true))
+}
+/** `PhraseRange`, 12 bytes. */
+function readRange(at) {
+  const data = new DataView(kit.memory.buffer, at, 12)
+  return { from: data.getInt32(0, true), to: data.getInt32(4, true), gain: data.getFloat32(8, true) }
+}
+
+function check(passed, text) {
+  console.log(passed ? 'ok  ' : 'FAIL', text)
+  if (!passed) process.exitCode = 1
+}
+
+const voice = Float32Array.from({ length: 66150 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / RATE) + 0.01 * Math.sin((i * i) % 1009))
+const f0 = new Float64Array(voice.length / HOP).fill(220)
+const samples = place(Float32Array, voice), harmonics = place(Float32Array, voice.map((v) => v * 0.8)), pitch = place(Float64Array, f0)
+const source = kit.malloc(56), segment = kit.malloc(104), range = kit.malloc(12)
+const note = {
+  offset: 200, consonant: 100, cutoff: 500, skip: 20, stretchedLength: 620, position: 0, length: 600, fadeIn: 50, fadeOut: 50,
+  gender: 0.5, breathiness: 0.5, velocity: 100, volume: 100, normalize: 86, modulation: 100,
+}
+
+for (const withHarmonics of [false, true]) {
+  writeSource(source, {
+    samples, harmonics: withHarmonics ? harmonics : 0, f0: pitch, averageF0: 220, hopSize: HOP, firstFrame: 0,
+    sampleCount: voice.length, frameCount: f0.length, totalSamples: voice.length, totalFrames: f0.length, peak: 0.31,
+  })
+  const phrase = kit.PhraseCreate(HOP, withHarmonics ? 1 : 0)
+  for (const position of [0, 500]) {
+    writeSegment(segment, { ...note, position })
+    check(kit.PhraseFindRange(source, segment, range) === OK, 'range')
+    const { from, to, gain } = readRange(range)
+    // `int64_t` comes as a BigInt.
+    const size = Number(kit.PhraseAnalysisSize(source, range))
+    check(from === 18 && to === 102 && gain > 0 && size === (to - from) * BINS * (withHarmonics ? 3 : 2), `frames ${from}..${to}, gain ${gain}`)
+    const analysis = kit.malloc(size * 4)
+    check(kit.PhraseAnalyze(source, range, analysis) === OK, 'analysis')
+    check(kit.PhraseAdd(phrase, source, segment, range, analysis) === OK, 'added')
+    kit.free(analysis)
+  }
+  writeSegment(segment, { ...note, cutoff: 1400 })
+  check(kit.PhraseFindRange(source, segment, range) === EMPTY, 'nothing left of the recording')
+  writeSegment(segment, { ...note, offset: NaN })
+  check(kit.PhraseFindRange(source, segment, range) === FAILED, 'not a number')
+  writeSegment(segment, note)
+  new DataView(kit.memory.buffer).setInt32(source + 36, 50, true) // frame_count
+  check(kit.PhraseFindRange(source, segment, range) === MISSING, 'not all given')
+
+  const curve = place(Float64Array, [330])
+  check(kit.PhraseSetPitch(phrase, curve, 1) === OK, 'pitch')
+  kit.free(curve)
+  const frames = kit.PhraseFrameCount(phrase)
+  const voiced = view(Float64Array, kit.PhraseF0(phrase), frames).filter((value) => value > 0)
+  check(frames === 111 && voiced.length > 80 && voiced.every((value) => Math.abs(value - 330) < 1), `${frames} frames, ${voiced.length} voiced`)
+  const count = kit.PhraseSampleCount(phrase), output = kit.malloc(count * 4)
+  // `uint64_t` goes as a BigInt.
+  check(kit.PhraseSynthesize(phrase, 0.5, 1, 7n, output) === OK, 'synthesis')
+  const audio = view(Float32Array, output, count)
+  const peak = audio.reduce((most, value) => Math.max(most, Math.abs(value)), 0)
+  // With the pitch estimator of the engine.
+  const found = place(Float64Array, new Float64Array(kit.F0FrameCount(count, RATE, 10, 2)))
+  const estimates = view(Float64Array, found, kit.F0(output, count, RATE, 10, 2, found)).filter((value) => value > 0).sort()
+  const median = estimates[estimates.length >> 1]
+  kit.free(found)
+  const audible = view(Float32Array, output, count)
+  check(audible.every(Number.isFinite) && peak > 0.1 && peak < 2 && Math.abs(median - 330) < 5, `${count} samples, peak ${peak}, ${median} Hz`)
+  kit.free(output)
+  kit.PhraseFree(phrase)
+}

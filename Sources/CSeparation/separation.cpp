@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "attempt.h"
 #include "world/fft.h"
 
 // Every step is rounded on its own, on any processor.
@@ -49,21 +50,6 @@ std::vector<double> hann() {
     std::vector<double> window(kSize);
     for (int64_t i = 0; i < kSize; i++) window[i] = 0.5 - 0.5 * std::cos(2 * 3.14159265358979323846 * static_cast<double>(i) / kSize);
     return window;
-}
-
-/// Returns false when memory runs out. Where there are no exceptions, the program ends then.
-template <typename Body>
-bool attempt(Body body) {
-#if defined(__cpp_exceptions)
-    try {
-        body();
-    } catch (...) {
-        return false;
-    }
-#else
-    body();
-#endif
-    return true;
 }
 
 bool areFinite(const float *values, int64_t count) {
