@@ -29,7 +29,7 @@ jobs:
           - name: thread sanitizer
             options: --sanitize thread
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - run: swift test ${{ matrix.options }}
 
   swift-minimum:
@@ -39,7 +39,7 @@ jobs:
     container: swift:6.0-noble
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - run: swift build
 
   # Runs for every change, as most of what goes into the wasm is outside of wasm/.
@@ -48,8 +48,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Install Zig
