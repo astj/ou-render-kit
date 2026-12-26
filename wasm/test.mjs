@@ -98,7 +98,8 @@ const inputs = {
   tensionF0: place(Float64Array.from(recording.tensionF0)), levelF0: place(Float64Array.from(recording.levelF0)),
 }
 
-recording.notes.forEach((item, index) => {
+/** Writes the note to a new one, which has to be freed. */
+function writeHifisamplerNote(item, { tone, bends, bendInterval }) {
   const note = kit.malloc(HIFISAMPLER_NOTE_BYTES)
   kit.OuHifisamplerNoteInit(note)
   const view = new DataView(kit.memory.buffer, note, HIFISAMPLER_NOTE_BYTES)
@@ -107,38 +108,109 @@ recording.notes.forEach((item, index) => {
   integer(4, inputs.harmonic)
   integer(8, samples.length)
   ;[item.offset, item.consonant, item.cutoff, item.duration].forEach((value, i) => double(32 + 8 * i, value))
-  ;[item.velocity, item.volume, item.normalize, item.gender, item.tension, item.breathiness, item.voicing, recording.tone]
-    .forEach((value, i) => integer(64 + 4 * i, value))
-  integer(96, inputs.bends)
-  integer(100, recording.bends.length)
-  double(104, recording.bendInterval)
+  // Those that the item does not have stay as they are.
+  ;['velocity', 'volume', 'normalize', 'gender', 'tension', 'breathiness', 'voicing'].forEach((name, i) => {
+    if (typeof item[name] === 'number') integer(64 + 4 * i, item[name])
+  })
+  integer(92, tone)
+  integer(96, bends)
+  integer(100, item.bends?.length ?? recording.bends.length)
+  double(104, bendInterval)
   integer(112, inputs.tensionF0)
   integer(116, recording.tensionF0.length)
   integer(124, inputs.levelF0)
   integer(128, recording.levelF0.length)
-  integer(136, item.seed)
-  integer(140, item.longestPiece)
+  integer(136, item.seed ?? 0)
+  integer(140, item.longestPiece ?? 0)
+  return note
+}
 
+/** Sets the curves of a note, all of which have `count` points. Returns what to free. */
+function setCurves(note, curves, count) {
+  const view = new DataView(kit.memory.buffer, note, HIFISAMPLER_NOTE_BYTES)
+  const placed = []
+  ;['gender', 'tension', 'breathiness', 'voicing', 'growl'].forEach((name, i) => {
+    if (!curves[name]) return
+    const at = place(Float32Array.from(curves[name]))
+    placed.push(at)
+    // `place` can make the memory grow.
+    new DataView(kit.memory.buffer).setInt32(note + 144 + 4 * i, at, true)
+  })
+  new DataView(kit.memory.buffer).setInt32(note + 164, count, true)
+  return placed
+}
+
+/** Runs a note with `vocoder`, and frees it. */
+function sample(note, vocoder) {
   const sampler = kit.OuHifisamplerCreate(note, 0)
   kit.free(note)
-  const mel = [], f0 = []
+  const mel = [], f0 = [], frames = []
+  let added = true
   for (let piece = 0; piece < kit.OuHifisamplerPieceCount(sampler); piece++) {
-    const frames = kit.OuHifisamplerFrameCount(sampler, piece)
-    const pitch = floats(kit.OuHifisamplerF0(sampler, piece), frames).slice()
+    const count = kit.OuHifisamplerFrameCount(sampler, piece)
+    frames.push(count)
+    const pitch = floats(kit.OuHifisamplerF0(sampler, piece), count).slice()
     f0.push(...pitch)
-    for (const value of floats(kit.OuHifisamplerMel(sampler, piece), frames * 128)) mel.push(value)
-    const waveform = place(sine(pitch))
-    check(`note ${index}, piece ${piece}: ${frames} frames`, kit.OuHifisamplerAddWaveform(sampler, piece, waveform, frames * 512) === 1)
+    for (const value of floats(kit.OuHifisamplerMel(sampler, piece), count * 128)) mel.push(value)
+    const waveform = place(vocoder(pitch))
+    added &&= kit.OuHifisamplerAddWaveform(sampler, piece, waveform, count * 512) === 1
     kit.free(waveform)
   }
   const count = kit.OuHifisamplerFinish(sampler)
   const output = floats(kit.OuHifisamplerSamples(sampler), count).slice()
   kit.OuHifisamplerFree(sampler)
+  return { mel, f0, output, frames, added }
+}
+
+function compare(name, { mel, f0, output, added }, item, { everyMel, everySample }, tolerance) {
   const differences = [
-    worst(f0, decode(item.f0, Float32Array), 1), worst(mel, decode(item.mel, Float32Array), recording.everyMel),
-    worst(output, decode(item.audio, Float32Array), recording.everySample),
+    worst(f0, decode(item.f0, Float32Array), 1), worst(mel, decode(item.mel, Float32Array), everyMel),
+    worst(output, decode(item.audio, Float32Array), everySample),
   ]
-  check(`note ${index}: ${count} samples; f0, mel and audio off by ${differences.join(', ')}`,
-    count === item.count && differences[0] < 1e-3 && differences[1] < 1e-4 && differences[2] < 1e-4)
+  check(`${name}: ${output.length} samples; f0, mel and audio off by ${differences.join(', ')}`,
+    added && output.length === item.count && differences[0] < 1e-3 && differences[1] < 1e-4 && differences[2] < tolerance)
+}
+
+recording.notes.forEach((item, index) => {
+  const note = writeHifisamplerNote(item, { tone: recording.tone, bends: inputs.bends, bendInterval: recording.bendInterval })
+  compare(`note ${index}`, sample(note, sine), item, recording, 1e-4)
 })
+
+/** In the place of the vocoder for the notes with curves, with something high for growl. */
+function harmonics(f0) {
+  const output = new Float32Array(f0.length * 512)
+  let phase = 0
+  for (let i = 0; i < output.length; i++) {
+    phase += f0[Math.floor(i / 512)] / 44100
+    output[i] = 0.3 * Math.sin(2 * Math.PI * phase) + 0.15 * Math.sin(2 * Math.PI * 5 * phase) + 0.05 * Math.sin(2 * Math.PI * 17 * phase)
+  }
+  return output
+}
+
+const curved = JSON.parse(read('../Tests/OuHifisamplerTests/Fixtures/curves.json'))
+curved.notes.forEach((item, index) => {
+  const bends = place(Int32Array.from(item.bends))
+  const note = writeHifisamplerNote(item, { tone: item.tone, bends, bendInterval: item.bendInterval })
+  const placed = setCurves(note, item, item.bends.length)
+  compare(`note with curves ${index}`, sample(note, harmonics), item, curved, 1e-5)
+  for (const at of [...placed, bends]) kit.free(at)
+})
+
+// A curve that stays at a value does what the field does.
+{
+  const fields = { gender: -30, tension: 45, breathiness: -20, voicing: 70 }
+  const run = (values, curves) => {
+    const item = { ...recording.notes[0], ...values }
+    const note = writeHifisamplerNote(item, { tone: recording.tone, bends: inputs.bends, bendInterval: recording.bendInterval })
+    const placed = curves ? setCurves(note, curves, 3) : []
+    const result = sample(note, sine)
+    for (const at of placed) kit.free(at)
+    return result
+  }
+  const byField = run(fields)
+  const byCurve = run({ gender: 0, tension: 0, breathiness: 0, voicing: 100 },
+    Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, value, value]])))
+  const same = (a, b) => a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
+  check('flat curves and fields', ['mel', 'f0', 'output'].every((name) => same(byField[name], byCurve[name])))
+}
 process.exitCode = failures ? 1 : 0

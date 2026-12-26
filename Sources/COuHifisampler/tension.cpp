@@ -1,7 +1,7 @@
 // Ported from OpenUtau's Classic/Hifisampler/HifiRdTension.cs and HifiDsp.cs, which are in the place of what hifisampler
 // (https://github.com/openhachimi/hifisampler) does, licensed under the Apache License 2.0; see LICENSE in this folder.
-// Modified: translated from C# to Swift for autau, and from Swift to C++, with one tension for the whole note. Reads the
-// level of a harmonic no further than one bin from the loudest one. Can work on a part of a recording.
+// Modified: translated from C# to Swift for autau, and from Swift to C++. Reads the level of a harmonic no
+// further than one bin from the loudest one. Can work on a part of a recording.
 #include "tension.h"
 
 #include <optional>
@@ -53,7 +53,8 @@ std::vector<double> harmonicPeaks(const std::vector<double> &magnitudes, double 
 
 double usablePitch(double hz) { return hz >= 5 ? std::min(hz, 13000.0) : 5; }
 
-std::vector<float> applyTension(const Recording &harmonic, const PitchTrack &f0, double tension, const std::function<double(int64_t)> &target) {
+std::vector<float> applyTension(const Recording &harmonic, const PitchTrack &f0, const std::function<double(int64_t)> &tension,
+                                const std::function<double(int64_t)> &target) {
     // Silence fills up the last frame.
     const int64_t length = (harmonic.length + kTensionHop - 1) / kTensionHop * kTensionHop;
     std::vector<float> result(harmonic.count);
@@ -89,9 +90,10 @@ std::vector<float> applyTension(const Recording &harmonic, const PitchTrack &f0,
     std::vector<double> sum(harmonic.count), weight(harmonic.count);
     for (int64_t frame = begin; frame < end; frame++) {
         analyze(frame);
-        if (measured[frame - begin]) {
+        const double amount = measured[frame - begin] ? tension(frame * kTensionHop) : 0;
+        if (!(std::abs(amount) < 1e-9)) {
             const double pitch = usablePitch(target(frame * kTensionHop));
-            std::vector<double> gains = tensionGains(rd[frame - begin], tension, pitch);
+            std::vector<double> gains = tensionGains(rd[frame - begin], amount, pitch);
             for (double &gain : gains) gain = std::log(std::max(gain, 1e-9));
             for (int64_t k = 0; k <= kHalf; k++) {
                 const double gain = gainAt(static_cast<double>(k) * kBinHz / pitch - 1, gains);

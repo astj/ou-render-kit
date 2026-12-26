@@ -1,9 +1,9 @@
 // Ported from OpenUtau's Classic/Hifisampler/HifiSampler.cs and HifiFeatures.cs, which is ported from hifisampler's
 // backend/resampler.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0; see LICENSE in
 // this folder.
-// Modified: translated from Python to C# for OpenUtau, from C# to Swift for autau, and from Swift to C++. Takes constant
-// values instead of curves, analyzes only what a note needs, can read a part of a recording, and splits long notes for the
-// vocoder, which someone else runs.
+// Modified: translated from Python to C# for OpenUtau, from C# to Swift for autau, and from Swift to C++. Adds
+// values for the whole note to the curves, analyzes only what a note needs, can read a part of a recording, and splits long
+// notes for the vocoder, which someone else runs.
 #include "ou_hifisampler.h"
 
 #include <cstddef>
@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "attempt.h"
+#include "growl.h"
 #include "mel.h"
 #include "numbers.h"
 #include "pieces.h"
@@ -73,12 +74,49 @@ bool areFinite(const float *samples, int64_t count) {
 }
 
 /// How much louder breathiness makes the noise.
-double noiseGain(const OuHifisamplerNote &note) {
-    const auto breathiness = static_cast<double>(clamp(note.breathiness, -100, 100));
+double noiseGain(double breathiness) {
+    breathiness = clamp(breathiness, -100.0, 100.0);
     return breathiness > 0 ? 1 + 0.02 * breathiness : 1 + 0.01 * breathiness;
 }
 
-double voicingGain(const OuHifisamplerNote &note) { return static_cast<double>(note.voicing) / 100; }
+/// A field of the note and the curve that adds to it.
+struct Source {
+    const float *curve;
+    double field, offset, low;
+    /// Without a curve.
+    double constant;
+
+    double at(int32_t i) const { return curve ? clamp(field + static_cast<double>(curve[i]) - offset, low, 100.0) : constant; }
+};
+
+Source source(const OuHifisamplerNote &note, const float *curve, int32_t field, double offset, double low, double constant) {
+    return {note.curveCount > 0 ? curve : nullptr, static_cast<double>(field), offset, low, constant};
+}
+
+/// For gender, tension and breathiness.
+Source centered(const OuHifisamplerNote &note, const float *curve, int32_t field) {
+    return source(note, curve, field, 0, -100, static_cast<double>(clamp(field, -100, 100)));
+}
+
+Source voicingSource(const OuHifisamplerNote &note) {
+    return source(note, note.voicingCurve, note.voicing, 100, 0, static_cast<double>(note.voicing));
+}
+
+/// One value for the whole note, or one for each point of the curves.
+struct Setting {
+    double value = 0;
+    std::vector<double> points;
+
+    bool varies() const { return !points.empty(); }
+};
+
+Setting resolve(const Source &source, int32_t count) {
+    if (!source.curve) return {source.constant, {}};
+    std::vector<double> points(count);
+    for (int32_t i = 0; i < count; i++) points[i] = source.at(i);
+    if (std::all_of(points.begin(), points.end(), [&](double point) { return point == points.front(); })) return {points.front(), {}};
+    return {0, std::move(points)};
+}
 
 bool isTrack(const double *values, int32_t count) { return count >= 0 && (count == 0 || values); }
 
@@ -91,6 +129,10 @@ bool isUsable(const OuHifisamplerNote &note) {
     if (!(note.bendInterval > 0) || !std::isfinite(note.bendInterval) || !std::isfinite(note.cutoff)) return false;
     if (!std::isfinite(note.peak) || !std::isfinite(note.changedPeak)) return false;
     if (!isTrack(note.tensionF0, note.tensionF0Count) || !isTrack(note.levelF0, note.levelF0Count)) return false;
+    if (note.curveCount < 0) return false;
+    for (const float *curve : {note.genderCurve, note.tensionCurve, note.breathinessCurve, note.voicingCurve, note.growlCurve}) {
+        if (curve && !areFinite(curve, note.curveCount)) return false;
+    }
     return areFinite(note.samples, note.count) && (!note.harmonic || areFinite(note.harmonic, note.count));
 }
 
@@ -115,34 +157,61 @@ struct OuHifisampler {
     int64_t begin = 0, end = 0, kept = 0;
     int32_t normalize = 0, volume = 100;
     double filePeak = 0, voicedRatio = 0;
+    /// Empty without growl.
+    std::vector<float> growl;
+    /// In samples.
+    double growlStep = 0;
 
     OuHifisamplerStatus prepare(const OuHifisamplerNote &note);
 
 private:
-    std::vector<float> voice(const OuHifisamplerNote &note, const Recording &recording, const NoteTiming &timing) const;
+    std::vector<float> voice(const OuHifisamplerNote &note, const Recording &recording, const NoteTiming &timing,
+                             const Setting &breathiness) const;
 };
 
 /// The recording with the breathiness, voicing and tension of the note. Empty when they change nothing.
-std::vector<float> OuHifisampler::voice(const OuHifisamplerNote &note, const Recording &recording, const NoteTiming &timing) const {
-    const double noise = noiseGain(note), voicing = voicingGain(note);
+std::vector<float> OuHifisampler::voice(const OuHifisamplerNote &note, const Recording &recording, const NoteTiming &timing,
+                                        const Setting &breathiness) const {
+    const int32_t points = note.curveCount;
+    const Setting voicing = resolve(voicingSource(note), points);
+    const double interval = note.bendInterval / 1000;
+    // For each frame of the analysis, what changes.
+    std::vector<double> breathinessFrames, voicingFrames;
+    if (breathiness.varies()) breathinessFrames = timing.sourceValues(breathiness.points, 0, interval);
+    if (voicing.varies()) voicingFrames = timing.sourceValues(voicing.points, 100, interval);
+    const double constantNoise = noiseGain(breathiness.value), constantVoiced = voicing.value / 100;
+    const auto noise = [&](int64_t i) {
+        return breathiness.varies() ? noiseGain(valueAt(breathinessFrames, recording.start + i)) : constantNoise;
+    };
+
     std::vector<float> result;
     if (!OuHifisamplerNeedsHarmonic(&note)) {
-        if (noise == 1) return result;
+        if (!breathiness.varies() && constantNoise == 1) return result;
         result.resize(recording.count);
-        for (int64_t i = 0; i < recording.count; i++) result[i] = static_cast<float>(static_cast<double>(recording.samples[i]) * noise);
+        for (int64_t i = 0; i < recording.count; i++) result[i] = static_cast<float>(static_cast<double>(recording.samples[i]) * noise(i));
         return result;
     }
     result.resize(recording.count);
-    for (int64_t i = 0; i < recording.count; i++) result[i] = static_cast<float>(static_cast<double>(note.harmonic[i]) * voicing);
-    if (note.tension != 0) {
-        const std::vector<double> tones = timing.sourceTones(NotePitch::bent(note), note.tone, note.bendInterval / 1000);
+    for (int64_t i = 0; i < recording.count; i++) {
+        const double gain = voicing.varies() ? clamp(valueAt(voicingFrames, recording.start + i), 0.0, 150.0) / 100 : constantVoiced;
+        result[i] = static_cast<float>(static_cast<double>(note.harmonic[i]) * gain);
+    }
+    const Setting tension = resolve(centered(note, note.tensionCurve, note.tension), points);
+    std::vector<double> tensionFrames;
+    if (tension.varies()) tensionFrames = timing.sourceValues(tension.points, 0, interval);
+    const bool isTense = tension.varies() ? std::any_of(tensionFrames.begin(), tensionFrames.end(), [](double value) { return value != 0; })
+                                          : tension.value != 0;
+    if (isTense) {
+        const std::vector<double> tones = timing.sourceValues(NotePitch::bent(note), note.tone, interval);
         Recording voiced = recording;
         voiced.samples = result.data();
-        result = applyTension(voiced, {note.tensionF0, note.tensionF0Count, note.tensionF0Start}, clamp(note.tension, -100, 100),
-                              [&](int64_t sample) { return NotePitch::frequency(valueAt(tones, sample)); });
+        result = applyTension(
+            voiced, {note.tensionF0, note.tensionF0Count, note.tensionF0Start},
+            [&](int64_t sample) { return tension.varies() ? clamp(valueAt(tensionFrames, sample), -100.0, 100.0) : tension.value; },
+            [&](int64_t sample) { return NotePitch::frequency(valueAt(tones, sample)); });
     }
     for (int64_t i = 0; i < recording.count; i++) {
-        result[i] = static_cast<float>(noise * static_cast<double>(recording.samples[i] - note.harmonic[i]) + static_cast<double>(result[i]));
+        result[i] = static_cast<float>(noise(i) * static_cast<double>(recording.samples[i] - note.harmonic[i]) + static_cast<double>(result[i]));
     }
     return result;
 }
@@ -158,12 +227,16 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
     if (OuHifisamplerNeedsHarmonic(&note) && !note.harmonic) return OU_HIFISAMPLER_NO_HARMONIC;
 
     const float peak = note.peak >= 0 ? note.peak : peakOf(note.samples, note.count);
-    std::vector<float> samples = voice(note, recording, timing);
+    const Setting breathiness = resolve(centered(note, note.breathinessCurve, note.breathiness), note.curveCount);
+    std::vector<float> samples = voice(note, recording, timing, breathiness);
     float waveMax = note.changedPeak;
     if (waveMax < 0) {
         if (samples.empty()) waveMax = peak;
-        else if (note.peak >= 0 && !OuHifisamplerNeedsHarmonic(&note)) waveMax = static_cast<float>(static_cast<double>(peak) * noiseGain(note));
-        else waveMax = peakOf(samples.data(), recording.count);
+        else if (note.peak >= 0 && !OuHifisamplerNeedsHarmonic(&note) && !breathiness.varies()) {
+            waveMax = static_cast<float>(static_cast<double>(peak) * noiseGain(breathiness.value));
+        } else {
+            waveMax = peakOf(samples.data(), recording.count);
+        }
     } else if (!samples.empty()) {
         // The caller may only know it roughly, and the whole recording cannot have a lower peak than the part that is here.
         waveMax = std::max(waveMax, peakOf(samples.data(), recording.count));
@@ -178,7 +251,12 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
     // Only the frames of the recording that the note uses.
     const std::vector<double> &times = timing.times;
     const int64_t first = timing.interval(times.front()).index, last = timing.interval(times.back()).index + 1;
-    const std::vector<float> source = melSpectrogram(recording, first, last - first + 1, -0.12 * clamp(note.gender, -100, 100));
+    const Setting gender = resolve(centered(note, note.genderCurve, note.gender), note.curveCount);
+    std::vector<double> genderFrames;
+    if (gender.varies()) genderFrames = timing.sourceValues(gender.points, 0, note.bendInterval / 1000);
+    const std::vector<float> source = melSpectrogram(recording, first, last - first + 1, [&](int64_t frame) {
+        return -0.12 * (gender.varies() ? clamp(genderFrames[frame], -100.0, 100.0) : gender.value);
+    });
     mel.reserve(times.size() * kBands);
     for (const double time : times) {
         const NoteTiming::Interval interval = timing.interval(time);
@@ -214,6 +292,11 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
     normalize = clamp(note.normalize, 0, 100);
     const double levelHop = 441;
     if (normalize != 0) voicedRatio = timing.voicedRatio({note.levelF0, note.levelF0Count, note.levelF0Start}, levelHop / kSampleRate);
+    if (note.growlCurve && note.curveCount > 0) {
+        growl.resize(note.curveCount);
+        for (int32_t i = 0; i < note.curveCount; i++) growl[i] = clamp(note.growlCurve[i], 0.0f, 100.0f);
+        growlStep = kSampleRate * note.bendInterval / 1000;
+    }
     return OU_HIFISAMPLER_OK;
 }
 
@@ -229,10 +312,22 @@ void OuHifisamplerNoteInit(OuHifisamplerNote *note) {
 #if defined(__wasm32__)
 // The header tells these to whoever writes them from JavaScript.
 static_assert(sizeof(OuHifisamplerNote) == 168 && offsetof(OuHifisamplerNote, offset) == 32 && offsetof(OuHifisamplerNote, velocity) == 64 &&
-              offsetof(OuHifisamplerNote, bends) == 96 && offsetof(OuHifisamplerNote, tensionF0) == 112 && offsetof(OuHifisamplerNote, seed) == 136);
+              offsetof(OuHifisamplerNote, bends) == 96 && offsetof(OuHifisamplerNote, tensionF0) == 112 && offsetof(OuHifisamplerNote, seed) == 136 &&
+              offsetof(OuHifisamplerNote, genderCurve) == 144 && offsetof(OuHifisamplerNote, tensionCurve) == 148 &&
+              offsetof(OuHifisamplerNote, breathinessCurve) == 152 && offsetof(OuHifisamplerNote, voicingCurve) == 156 &&
+              offsetof(OuHifisamplerNote, growlCurve) == 160 && offsetof(OuHifisamplerNote, curveCount) == 164);
 #endif
 
-int32_t OuHifisamplerNeedsHarmonic(const OuHifisamplerNote *note) { return note->tension != 0 || noiseGain(*note) != voicingGain(*note); }
+int32_t OuHifisamplerNeedsHarmonic(const OuHifisamplerNote *note) {
+    const Source tension = centered(*note, note->tensionCurve, note->tension);
+    const Source breathiness = centered(*note, note->breathinessCurve, note->breathiness);
+    const Source voicing = voicingSource(*note);
+    const int32_t points = tension.curve || breathiness.curve || voicing.curve ? note->curveCount : 1;
+    for (int32_t i = 0; i < points; i++) {
+        if (tension.at(i) != 0 || noiseGain(breathiness.at(i)) != voicing.at(i) / 100) return 1;
+    }
+    return 0;
+}
 
 OuHifisampler *OuHifisamplerCreate(const OuHifisamplerNote *note, int32_t *status) {
     std::unique_ptr<OuHifisampler> sampler;
@@ -276,9 +371,19 @@ int32_t OuHifisamplerFinish(OuHifisampler *sampler) {
     // The note goes to the front of the audio.
     std::vector<float> &audio = sampler->audio;
     const int64_t count = sampler->end - sampler->begin;
+    const bool growls = isGrowling(sampler->growl, sampler->growlStep, count);
+    // Before anything changes, so that nothing has when memory runs out.
+    std::vector<double> band, drift;
+    if (growls && !attempt([&] {
+            band.resize(count);
+            drift.resize(count);
+        })) {
+        return -1;
+    }
     for (int64_t i = 0; i < count; i++) {
         audio[i] = static_cast<float>(static_cast<double>(audio[sampler->begin + i]) / static_cast<double>(sampler->scale));
     }
+    if (growls) applyGrowl(audio.data(), sampler->growl, sampler->growlStep, band, drift);
     if (sampler->normalize != 0) {
         const double gain = levelingGain(peakOf(audio.data(), sampler->kept), sampler->filePeak, sampler->voicedRatio, sampler->normalize);
         for (int64_t i = 0; i < count; i++) audio[i] = static_cast<float>(static_cast<double>(audio[i]) * gain);
@@ -301,7 +406,8 @@ int32_t OuTension(const float *harmonic, int32_t count, const double *f0, int32_
     return attempt([&] {
         const PitchTrack track = {f0, f0Count, 0};
         const PitchTrack sung = {target ? target : f0, f0Count, 0};
-        const std::vector<float> result = applyTension({harmonic, count, 0, count}, track, clamp(tension, -100.0, 100.0),
+        const double limited = clamp(tension, -100.0, 100.0);
+        const std::vector<float> result = applyTension({harmonic, count, 0, count}, track, [&](int64_t) { return limited; },
                                                        [&](int64_t sample) { return sung.at(sample / kTensionHop); });
         std::copy(result.begin(), result.end(), output);
     });

@@ -41,11 +41,12 @@ public:
     /// - Parameter interval: seconds from one value of `f0` to the next.
     double voicedRatio(const PitchTrack &f0, double interval) const;
 
-    /// The pitch of the note for each frame of the recording. Frames that the note does not use take the nearest values.
+    /// A curve of the note, such as its pitch, for each frame of the recording. Frames that the note does not use take the
+    /// nearest values.
     /// - Parameters:
-    ///   - tones: from the start of the note, one every `interval` seconds.
-    ///   - tone: for a note without them.
-    std::vector<double> sourceTones(const std::vector<double> &tones, double tone, double interval) const;
+    ///   - points: from the start of the note, one every `interval` seconds.
+    ///   - none: for a note without them.
+    std::vector<double> sourceValues(const std::vector<double> &points, double none, double interval) const;
 
 private:
     int64_t sourceFrames_;

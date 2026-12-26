@@ -41,6 +41,13 @@ std::vector<double> akimaSlopes(const std::vector<double> &values) {
     return slopes;
 }
 
+/// Where in a curve a time is.
+double pointAt(double time, double interval, int64_t last) {
+    const double position = time / interval;
+    // An interval can be so short that it is 0.
+    return position > 0 ? std::min(position, static_cast<double>(last)) : 0;
+}
+
 }  // namespace
 
 NoteTiming::NoteTiming(const OuHifisamplerNote &note, int64_t sourceFrames) : sourceFrames_(sourceFrames) {
@@ -109,15 +116,15 @@ double NoteTiming::voicedRatio(const PitchTrack &f0, double interval) const {
     return count == 0 ? 0 : static_cast<double>(voiced) / static_cast<double>(count);
 }
 
-std::vector<double> NoteTiming::sourceTones(const std::vector<double> &tones, double tone, double interval) const {
-    std::vector<double> result(sourceFrames_, tone);
-    if (tones.empty()) return result;
-    const auto last = static_cast<int64_t>(tones.size()) - 1;
+std::vector<double> NoteTiming::sourceValues(const std::vector<double> &points, double none, double interval) const {
+    std::vector<double> result(sourceFrames_, none);
+    if (points.empty()) return result;
+    const auto last = static_cast<int64_t>(points.size()) - 1;
     std::vector<double> sums(sourceFrames_), weights(sourceFrames_);
     for (size_t k = 0; k < times.size(); k++) {
-        const double position = clamp((static_cast<double>(k) * kHopSeconds - newStart) / interval, 0.0, static_cast<double>(last));
+        const double position = pointAt(static_cast<double>(k) * kHopSeconds - newStart, interval, last);
         const auto index = static_cast<int64_t>(position);
-        const double value = tones[index] + (tones[std::min(index + 1, last)] - tones[index]) * (position - static_cast<double>(index));
+        const double value = points[index] + (points[std::min(index + 1, last)] - points[index]) * (position - static_cast<double>(index));
         // The two frames that the vocoder's frame is made from.
         const double frame = clamp(times[k] / kOriginHopSeconds - 0.5, 0.0, static_cast<double>(sourceFrames_ - 1));
         const auto lower = static_cast<int64_t>(frame);
@@ -167,7 +174,7 @@ NotePitch::NotePitch(const OuHifisamplerNote &note, double start) : start_(start
 double NotePitch::at(double time) const {
     const auto last = static_cast<int64_t>(values_.size()) - 1;
     if (last == 0) return values_[0];
-    const double position = clamp((time - start_) / interval_, 0.0, static_cast<double>(last));
+    const double position = pointAt(time - start_, interval_, last);
     const int64_t index = std::min(static_cast<int64_t>(position), last - 1);
     const double x = position - static_cast<double>(index), y = values_[index], step = values_[index + 1] - y;
     if (slopes_.empty()) return y + step * x;

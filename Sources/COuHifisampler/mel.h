@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "recording.h"
@@ -16,7 +17,8 @@ namespace ou {
 std::vector<double> hann(int64_t count);
 
 /// Mel spectrograms as the vocoder was trained on, `kBands` natural logarithms of magnitudes for each of the frames.
-/// - Parameter keyShift: how far to move the formants, in semitones, by scaling the window.
-std::vector<float> melSpectrogram(const Recording &recording, int64_t firstFrame, int64_t frames, double keyShift);
+/// - Parameter keyShift: how far to move the formants of a frame of the recording, in semitones, by scaling its window.
+std::vector<float> melSpectrogram(const Recording &recording, int64_t firstFrame, int64_t frames,
+                                  const std::function<double(int64_t)> &keyShift);
 
 }  // namespace ou

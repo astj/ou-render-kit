@@ -6,6 +6,8 @@
 // a recording.
 #include "mel.h"
 
+#include <optional>
+
 #include "fourier.h"
 #include "numbers.h"
 
@@ -52,20 +54,30 @@ std::vector<double> hann(int64_t count) {
     return window;
 }
 
-std::vector<float> melSpectrogram(const Recording &recording, int64_t firstFrame, int64_t frames, double keyShift) {
+std::vector<float> melSpectrogram(const Recording &recording, int64_t firstFrame, int64_t frames,
+                                  const std::function<double(int64_t)> &keyShift) {
     static const std::vector<Band> bands = makeBands();
-    const int64_t size = toNearest(static_cast<double>(kFftSize) * std::pow(2.0, keyShift / 12));
-    const std::vector<double> window = hann(size);
-    const RealTransform transform(size);
-    // Magnitudes stay the same with a window of another size.
-    const double scale = static_cast<double>(kFftSize) / static_cast<double>(size);
-    std::vector<double> values(size), magnitudes, work[2];
+    // Only of the size last used: a changing shift can go through thousands.
+    int64_t size = 0;
+    std::vector<double> window;
+    std::optional<RealTransform> transform;
+    double scale = 1;
+    std::vector<double> values, magnitudes, work[2];
     std::vector<float> result;
     result.reserve(frames * kBands);
     for (int64_t frame = firstFrame; frame < firstFrame + frames; frame++) {
+        const int64_t next = toNearest(static_cast<double>(kFftSize) * std::pow(2.0, keyShift(frame) / 12));
+        if (next != size) {
+            size = next;
+            window = hann(size);
+            transform.emplace(size);
+            // Magnitudes stay the same with a window of another size.
+            scale = static_cast<double>(kFftSize) / static_cast<double>(size);
+            values.resize(size);
+        }
         const int64_t start = frame * kOriginHop - (size - kOriginHop) / 2;
         for (int64_t i = 0; i < size; i++) values[i] = static_cast<double>(recording.at(reflected(start + i, recording.length))) * window[i];
-        transform.magnitudes(values, magnitudes, work);
+        transform->magnitudes(values, magnitudes, work);
         for (const Band &band : bands) {
             double sum = 0;
             const int64_t count = std::min<int64_t>(band.weights.size(), static_cast<int64_t>(magnitudes.size()) - band.start);

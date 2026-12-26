@@ -33,6 +33,24 @@ private struct Fixtures: Decodable {
     private static func audio(_ data: Data) -> [Float] { data.array(of: Int16.self).map { Float($0) / 32768 } }
 }
 
+/// Notes with curves, with the values of OpenUtau's Hifisampler for the recording of `Fixtures`. `wasm/test.mjs` reads it too.
+private struct CurveFixtures: Decodable {
+    struct Note: Decodable {
+        var offset, consonant, cutoff, duration, bendInterval: Double
+        var velocity, volume, normalize, tone: Int32
+        var bends: [Int32]
+        var gender, tension, breathiness, voicing, growl: [Float]?
+        var f0, mel, audio: Data
+        var count: Int
+    }
+
+    var everyMel, everySample: Int
+    var notes: [Note]
+
+    static let all = try! JSONDecoder().decode(
+        CurveFixtures.self, from: Data(contentsOf: Bundle.module.url(forResource: "curves", withExtension: "json", subdirectory: "Fixtures")!))
+}
+
 private extension Data {
     func array<T: BitwiseCopyable>(of type: T.Type) -> [T] {
         withUnsafeBytes { bytes in stride(from: 0, to: bytes.count, by: MemoryLayout<T>.stride).map { bytes.loadUnaligned(fromByteOffset: $0, as: T.self) } }
@@ -53,6 +71,24 @@ private func sine(_ f0: [Float]) -> [Float] {
     }
 }
 
+/// All that are there have as many points.
+private struct Curves {
+    var gender, tension, breathiness, voicing, growl: [Float]?
+
+    func attached<T>(to note: inout OuHifisamplerNote, _ body: (inout OuHifisamplerNote) -> T) -> T {
+        let all = [gender, tension, breathiness, voicing, growl]
+        guard all.contains(where: { $0 != nil }) else { return body(&note) }
+        let count = all.compactMap { $0?.count }.first!
+        let joined = all.flatMap { $0 ?? Array(repeating: 0, count: count) }
+        return joined.withUnsafeBufferPointer { joined in
+            let at = all.indices.map { all[$0] == nil ? nil : joined.baseAddress! + $0 * count }
+            (note.genderCurve, note.tensionCurve, note.breathinessCurve, note.voicingCurve, note.growlCurve) = (at[0], at[1], at[2], at[3], at[4])
+            note.curveCount = Int32(count)
+            return body(&note)
+        }
+    }
+}
+
 private struct Input {
     var note = OuHifisamplerNote()
     var samples = Fixtures.samples
@@ -60,6 +96,7 @@ private struct Input {
     var bends = Fixtures.all.bends
     var tensionF0 = Fixtures.all.tensionF0
     var levelF0 = Fixtures.all.levelF0
+    var curves = Curves()
 
     init(_ note: Fixtures.Note) {
         OuHifisamplerNoteInit(&self.note)
@@ -93,12 +130,21 @@ private struct Input {
                             (note.bends, note.bendCount) = (bends.baseAddress, Int32(bends.count))
                             (note.tensionF0, note.tensionF0Count) = (tensionF0.baseAddress, Int32(tensionF0.count))
                             (note.levelF0, note.levelF0Count) = (levelF0.baseAddress, Int32(levelF0.count))
-                            return OuHifisamplerCreate(&note, &status)
+                            return curves.attached(to: &note) { OuHifisamplerCreate(&$0, &status) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/// In the place of the vocoder, for `CurveFixtures`: it goes on from frame to frame, with something high for growl.
+private func harmonics(_ f0: [Float]) -> [Float] {
+    var phase = 0.0
+    return (0..<(f0.count * 512)).map { i in
+        phase += Double(f0[i / 512]) / 44100
+        return Float(0.3 * sin(2 * .pi * phase) + 0.15 * sin(2 * .pi * 5 * phase) + 0.05 * sin(2 * .pi * 17 * phase))
     }
 }
 
@@ -108,7 +154,7 @@ private struct Output {
     var audio: [Float] = []
 
     /// Nothing when the note cannot be made.
-    init?(_ input: Input, status: inout Int32) {
+    init?(_ input: Input, status: inout Int32, vocoder: ([Float]) -> [Float] = sine) {
         guard let sampler = input.create(&status) else { return nil }
         defer { OuHifisamplerFree(sampler) }
         for piece in 0..<OuHifisamplerPieceCount(sampler) {
@@ -116,7 +162,7 @@ private struct Output {
             mel.append(Array(UnsafeBufferPointer(start: OuHifisamplerMel(sampler, piece), count: frames * 128)))
             f0.append(Array(UnsafeBufferPointer(start: OuHifisamplerF0(sampler, piece), count: frames)))
             #expect(OuHifisamplerFinish(sampler) == -1)
-            let waveform = sine(f0.last!)
+            let waveform = vocoder(f0.last!)
             #expect(OuHifisamplerAddWaveform(sampler, piece, waveform, Int32(waveform.count - 1)) == 0)
             #expect(OuHifisamplerAddWaveform(sampler, piece, waveform, Int32(waveform.count)) == 1)
         }
@@ -127,6 +173,15 @@ private struct Output {
     init?(_ input: Input) {
         var status: Int32 = 0
         self.init(input, status: &status)
+    }
+}
+
+/// A plain loop: long notes take minutes with the generic ones, in a debug build with a sanitizer.
+private func allFinite(_ values: [Float]) -> Bool {
+    values.withUnsafeBufferPointer { values in
+        var i = 0
+        while i < values.count && values[i].isFinite { i += 1 }
+        return i == values.count
     }
 }
 
@@ -142,6 +197,26 @@ struct HifisamplerTests {
         #expect(difference(stride(from: 0, to: mel.count, by: all.everyMel).map { mel[$0] }, expected.mel.array(of: Float.self)) < 1e-4)
         #expect(output.audio.count == expected.count)
         #expect(difference(stride(from: 0, to: output.audio.count, by: all.everySample).map { output.audio[$0] }, expected.audio.array(of: Float.self)) < 1e-4)
+    }
+
+    @Test(arguments: CurveFixtures.all.notes.indices) func curves(index: Int) throws {
+        let all = CurveFixtures.all, expected = all.notes[index]
+        var input = Input(Fixtures.all.notes[0])
+        OuHifisamplerNoteInit(&input.note)
+        (input.note.offset, input.note.consonant, input.note.cutoff, input.note.duration) =
+            (expected.offset, expected.consonant, expected.cutoff, expected.duration)
+        (input.note.velocity, input.note.volume, input.note.normalize) = (expected.velocity, expected.volume, expected.normalize)
+        (input.note.tone, input.note.bendInterval, input.bends) = (expected.tone, expected.bendInterval, expected.bends)
+        (input.note.seed, input.note.longestPiece) = (0, 0)
+        input.curves = Curves(gender: expected.gender, tension: expected.tension, breathiness: expected.breathiness,
+                              voicing: expected.voicing, growl: expected.growl)
+        var status: Int32 = 0
+        let output = try #require(Output(input, status: &status, vocoder: harmonics))
+        #expect(difference(output.f0.flatMap { $0 }, expected.f0.array(of: Float.self)) < 1e-3)
+        let mel = output.mel.flatMap { $0 }
+        #expect(difference(stride(from: 0, to: mel.count, by: all.everyMel).map { mel[$0] }, expected.mel.array(of: Float.self)) < 1e-4)
+        #expect(output.audio.count == expected.count)
+        #expect(difference(stride(from: 0, to: output.audio.count, by: all.everySample).map { output.audio[$0] }, expected.audio.array(of: Float.self)) < 1e-5)
     }
 
     /// The part that a note needs is enough.
@@ -211,6 +286,140 @@ struct HifisamplerTests {
         #expect(OuTension([.nan], 1, f0, 1, 10, nil, &output) == 0)
     }
 
+    /// One value per bend point, over more than the note.
+    private static func curve(_ value: (Int) -> Float) -> [Float] { (0..<200).map(value) }
+    private static func flat(_ value: Float) -> [Float] { [value, value, value] }
+
+    /// Something to apply curves to, which needs the harmonic part only when they make it so.
+    private static func plain() -> Input {
+        var input = Input(Fixtures.all.notes[0])
+        (input.note.gender, input.note.tension, input.note.breathiness, input.note.voicing) = (0, 0, 0, 100)
+        return input
+    }
+
+    @Test func noCurves() throws {
+        var input = Input(Fixtures.all.notes[2])
+        let expected = try #require(Output(input))
+        input.note.curveCount = 100
+        let without = try #require(Output(input))
+        var note = input.note
+        let value: [Float] = [50]
+        value.withUnsafeBufferPointer { value in
+            (note.genderCurve, note.tensionCurve, note.breathinessCurve, note.voicingCurve) =
+                (value.baseAddress, value.baseAddress, value.baseAddress, value.baseAddress)
+            note.growlCurve = value.baseAddress
+            note.curveCount = 0
+            input.note = note
+            let empty = Output(input)
+            #expect(empty?.mel == expected.mel && empty?.f0 == expected.f0 && empty?.audio == expected.audio)
+        }
+        #expect(without.mel == expected.mel && without.f0 == expected.f0 && without.audio == expected.audio)
+    }
+
+    /// Gender, tension, breathiness and voicing, in the fields, in flat curves, or in both.
+    @Test(arguments: [[30, 0, 0, 100], [0, -60, 0, 100], [0, 70, 0, 100], [0, 0, 40, 100], [0, 0, -40, 100], [0, 0, 0, 30], [0, 0, -40, 60],
+                      [-50, 45, -20, 70], [100, -100, 100, 0]] as [[Int32]])
+    func flatCurves(values: [Int32]) throws {
+        func output(field: [Int32], curves: [Float]?) throws -> Output {
+            var input = Self.plain()
+            (input.note.gender, input.note.tension, input.note.breathiness, input.note.voicing) = (field[0], field[1], field[2], field[3])
+            if let curves {
+                (input.curves.gender, input.curves.tension) = (Self.flat(curves[0]), Self.flat(curves[1]))
+                (input.curves.breathiness, input.curves.voicing) = (Self.flat(curves[2]), Self.flat(curves[3]))
+            }
+            return try #require(Output(input))
+        }
+        let expected = try output(field: values, curves: nil)
+        let added = values.enumerated().map { Float($1) - ($0 == 3 ? 100 : 0) }
+        let halves: [Int32] = values.enumerated().map { $0 == 3 ? 100 - (100 - $1) / 2 : $1 / 2 }
+        let rest = values.indices.map { Float(values[$0] - halves[$0]) + ($0 == 3 ? 100 : 0) }
+        for other in [try output(field: [0, 0, 0, 100], curves: added.enumerated().map { $1 + ($0 == 3 ? 100 : 0) }),
+                      try output(field: halves, curves: rest)] {
+            #expect(other.mel == expected.mel && other.f0 == expected.f0 && other.audio == expected.audio)
+        }
+    }
+
+    @Test func changingCurves() throws {
+        let plain = try #require(Output(Self.plain()))
+        let step = Self.curve { $0 < 40 ? 0 : 60 }
+        for keyPath: WritableKeyPath<Curves, [Float]?> in [\.gender, \.tension, \.breathiness, \.voicing] {
+            var input = Self.plain()
+            input.curves[keyPath: keyPath] = keyPath == \.voicing ? step.map { 100 - $0 } : step
+            let output = try #require(Output(input))
+            // The sine in the place of the vocoder only follows the pitch.
+            #expect(output.f0 == plain.f0 && output.mel != plain.mel)
+            if keyPath == \.gender {
+                let mel = output.mel.flatMap { $0 }, before = plain.mel.flatMap { $0 }
+                #expect(mel.prefix(10 * 128) == before.prefix(10 * 128))
+                #expect(mel.suffix(10 * 128) != before.suffix(10 * 128))
+            }
+        }
+    }
+
+    /// Breathiness and voicing that stay alike do without the harmonic part.
+    @Test func changingTogether() throws {
+        var input = Self.plain()
+        input.harmonic = nil
+        let plain = try #require(Output(input))
+        // Values for which both gains come out the same to the last bit.
+        let amounts: [Float] = [0, 10, 20, 40]
+        input.curves.breathiness = Self.curve { -amounts[$0 / 7 % 4] }
+        input.curves.voicing = Self.curve { 100 - amounts[$0 / 7 % 4] }
+        let output = try #require(Output(input))
+        #expect(output.mel != plain.mel)
+        input.curves.voicing = Self.curve { 100 - amounts[$0 / 9 % 4] }
+        var status: Int32 = 0
+        #expect(input.create(&status) == nil)
+        #expect(status == Int32(OU_HIFISAMPLER_NO_HARMONIC.rawValue))
+    }
+
+    @Test func growl() throws {
+        var input = Self.plain()
+        let plain = try #require(Output(input))
+        input.curves.growl = Self.curve { _ in 0 }
+        let none = try #require(Output(input))
+        #expect(none.mel == plain.mel && none.f0 == plain.f0 && none.audio == plain.audio)
+        // Only beyond the end of the note.
+        input.curves.growl = Self.curve { $0 < 199 ? 0 : 100 }
+        #expect(try #require(Output(input)).audio == plain.audio)
+        input.curves.growl = Self.curve { $0 < 20 ? 0 : 80 }
+        let output = try #require(Output(input))
+        #expect(output.mel == plain.mel && output.f0 == plain.f0)
+        #expect(output.audio.count == plain.audio.count && difference(output.audio, plain.audio) > 0.01)
+        #expect(output.audio.allSatisfy { $0.isFinite })
+    }
+
+    @Test func partOfRecordingWithCurves() throws {
+        var input = Self.plain()
+        (input.note.offset, input.note.consonant, input.note.cutoff, input.note.duration) = (200, 20, -60, 200)
+        input.curves.gender = Self.curve { Float($0 % 50) }
+        input.curves.tension = Self.curve { 60 * sinf(Float($0) / 9) }
+        input.curves.breathiness = Self.curve { Float($0 % 70) - 30 }
+        input.curves.voicing = Self.curve { 100 - Float($0 % 60) }
+        input.curves.growl = Self.curve { Float($0 % 90) }
+        input.note.changedPeak = 0.9
+        input.note.peak = input.samples.lazy.map(abs).max()!
+        let whole = try #require(Output(input))
+        input.crop(to: 1700..<input.samples.count)
+        let part = try #require(Output(input))
+        #expect(part.mel == whole.mel && part.f0 == whole.f0 && part.audio == whole.audio)
+    }
+
+    @Test func damagedCurves() {
+        for keyPath: WritableKeyPath<Curves, [Float]?> in [\.gender, \.tension, \.breathiness, \.voicing, \.growl] {
+            for value: Float in [.nan, .infinity, -.infinity] {
+                var input = Self.plain(), status: Int32 = 0
+                input.curves[keyPath: keyPath] = Self.curve { $0 == 150 ? value : 0 }
+                #expect(input.create(&status) == nil)
+                #expect(status == Int32(OU_HIFISAMPLER_BAD_NOTE.rawValue))
+            }
+        }
+        var input = Self.plain(), status: Int32 = 0
+        input.note.curveCount = -1
+        #expect(input.create(&status) == nil)
+        #expect(status == Int32(OU_HIFISAMPLER_BAD_NOTE.rawValue))
+    }
+
     /// Nothing that a damaged file can lead to may end the program.
     @Test(arguments: 0..<4) func nonsense(part: Int) {
         let numbers = [.nan, .infinity, -1e300, -1e9, -5000, -1, 0, 1e-9, 1, 10, 200, 999, 1001, 1e5, 1e9, 1e300]
@@ -231,9 +440,15 @@ struct HifisamplerTests {
             (input.note.start, input.note.length, input.note.longestPiece) = (integer(0), integer(0), integer(256))
             (input.note.tensionF0Start, input.note.levelF0Start) = (integer(0), integer(0))
             input.tensionF0 = input.tensionF0.map(number)
+            let values: [Float] = [-.greatestFiniteMagnitude, -1e9, -101, -0.5, 0, 1e-9, 100, 101, 1e9, .greatestFiniteMagnitude]
+            let points = [1, 2, 3, 100][Int.random(in: 0..<4)]
+            func curve() -> [Float]? {
+                Int.random(in: 0..<3) != 0 ? nil : (0..<points).map { _ in Bool.random() ? values.randomElement()! : .random(in: -100...200) }
+            }
+            input.curves = Curves(gender: curve(), tension: curve(), breathiness: curve(), voicing: curve(), growl: curve())
             if let output = Output(input) {
                 made += 1
-                #expect((output.mel + output.f0 + [output.audio]).joined().allSatisfy { $0.isFinite })
+                #expect((output.mel + output.f0 + [output.audio]).allSatisfy(allFinite))
             }
         }
         #expect(made > 0)

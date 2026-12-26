@@ -22,7 +22,8 @@ Hifisampler は、`OuHifisamplerCreate` で作ったメルスペクトログラ�
 
 本家の Hifisampler との違い:
 
-- 表情（gender、tension、breathiness、voicing）は、音符ごとに 1 つの値だけ。`e`、`A`、growl はない。
+- 表情（gender、tension、breathiness、voicing）は、カーブのほかに、音符ごとの値も指定でき、両方は足し合わせる。
+- `e`、`A` はない。
 - 長い音は、分けてボコーダーに渡す。分けない指定もできる。
 - tension で倍音の大きさを読む位置は、一番大きいビンの隣までにする。
 - 足す雑音は、種が同じならいつも同じ。

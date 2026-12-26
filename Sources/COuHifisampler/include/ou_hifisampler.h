@@ -57,7 +57,8 @@ typedef struct OuHifisamplerNote {
     /// The highest absolute value of the whole recording; negative to take that of `samples`. [20]
     float peak;
     /// The same after tension, breathiness and voicing were applied to all of it; negative to work it out from `samples`.
-    /// An estimate will do: where `samples` turn out to be louder, their peak is taken. [24]
+    /// An estimate will do: where `samples` turn out to be louder, their peak is taken. With curves that change, a part comes
+    /// out as the whole does only with this. [24]
     float changedPeak;
 
     /// From the oto entry, in milliseconds from the start of the recording. The cutoff counts from the offset when it is
@@ -103,16 +104,28 @@ typedef struct OuHifisamplerNote {
     uint32_t seed;
     /// How many frames to give the vocoder at a time; 0 for any number. It takes some 200 MB for 256. No less than 48. [140]
     int32_t longestPiece;
-    /// For what may come. [144]
-    int32_t reserved[6];
+
+    /// What changes over the note: OpenUtau's curves GENC, TENC, BREC, VOIC and GRWC, `curveCount` values each on the grid of
+    /// `bends`, of which the last one holds. In the units of the fields above, with 0 for no change, but 100 for `voicing`. NULL
+    /// for those that do not change. [144, 148, 152, 156, 160, 164]
+    ///
+    /// They add to the fields: `gender + genderCurve[i]`, kept from -100 to 100, and `voicing + voicingCurve[i] - 100`, kept from
+    /// 0 to 100. OpenUtau does so in its resampler worldline, while its Hifisampler has the curves only.
+    const float *genderCurve;
+    const float *tensionCurve;
+    const float *breathinessCurve;
+    const float *voicingCurve;
+    /// From 0 to 100. A rough voice, made after the vocoder.
+    const float *growlCurve;
+    int32_t curveCount;
 } OuHifisamplerNote;
 
 /// Sets everything to what changes nothing: a velocity, volume and voicing of 100, a seed of 1, pieces of 256 frames, a
 /// `bendInterval` of 5, peaks that are not known, and 0 for the rest.
 void OuHifisamplerNoteInit(OuHifisamplerNote *note);
 
-/// Whether the note needs `harmonic`: with tension, or when breathiness and voicing do not change both parts alike. The
-/// network hnsep makes it.
+/// Whether the note needs `harmonic`: with tension, or when breathiness and voicing do not change both parts alike, at any
+/// point of the curves. The network hnsep makes it.
 int32_t OuHifisamplerNeedsHarmonic(const OuHifisamplerNote *note);
 
 typedef struct OuHifisampler OuHifisampler;
