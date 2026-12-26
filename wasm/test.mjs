@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url))
 const { every, phrases } = JSON.parse(read('../Tests/OuWavtoolTests/Fixtures/phrases.json'))
-const recording = JSON.parse(read('../Tests/OuHifisamplerTests/Fixtures/notes.json'))
+const recording = JSON.parse(read('../Hifisampler/Tests/OuHifisamplerTests/Fixtures/notes.json'))
 const KINDS = { convergence: 0, coalesce: 1, simple: 2 }
 const NOTE_BYTES = 64, HIFISAMPLER_NOTE_BYTES = 168
 
@@ -187,7 +187,7 @@ function harmonics(f0) {
   return output
 }
 
-const curved = JSON.parse(read('../Tests/OuHifisamplerTests/Fixtures/curves.json'))
+const curved = JSON.parse(read('../Hifisampler/Tests/OuHifisamplerTests/Fixtures/curves.json'))
 curved.notes.forEach((item, index) => {
   const bends = place(Int32Array.from(item.bends))
   const note = writeHifisamplerNote(item, { tone: item.tone, bends, bendInterval: item.bendInterval })

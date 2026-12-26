@@ -33,7 +33,7 @@ let package = Package(
         .target(name: "CSeparation", dependencies: ["CWorld"], path: "OpenUtau/CSeparation", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
         .target(name: "CPhrase", dependencies: ["CWorldline"], path: "OpenUtau/CPhrase", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
         .testTarget(name: "OuWavtoolTests", dependencies: ["COuWavtool"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "OuHifisamplerTests", dependencies: ["COuHifisampler"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "OuHifisamplerTests", dependencies: ["COuHifisampler"], path: "Hifisampler/Tests/OuHifisamplerTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "SeparationTests", dependencies: ["CSeparation"]),
         .testTarget(name: "PhraseTests", dependencies: ["CPhrase"]),
     ],
