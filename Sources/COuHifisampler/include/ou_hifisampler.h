@@ -57,7 +57,7 @@ typedef struct OuHifisamplerNote {
     /// The highest absolute value of the whole recording; negative to take that of `samples`. [20]
     float peak;
     /// The same after tension, breathiness and voicing were applied to all of it; negative to work it out from `samples`.
-    /// [24]
+    /// An estimate will do: where `samples` turn out to be louder, their peak is taken. [24]
     float changedPeak;
 
     /// From the oto entry, in milliseconds from the start of the recording. The cutoff counts from the offset when it is

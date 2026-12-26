@@ -157,6 +157,21 @@ struct HifisamplerTests {
         #expect(try #require(Output(input)).mel != whole.mel)
     }
 
+    /// An estimate of the peak after the changes may be too low, but not too high without being heard.
+    @Test func estimatedPeak() throws {
+        var input = Input(Fixtures.all.notes[2])
+        // Loud enough to be turned down for the vocoder.
+        input.samples = input.samples.map { $0 * 2 }
+        input.harmonic = input.harmonic!.map { $0 * 2 }
+        let exact = try #require(Output(input))
+        for estimate: Float in [0, 0.1, 0.55] {
+            input.note.changedPeak = estimate
+            #expect(try #require(Output(input)).mel == exact.mel)
+        }
+        input.note.changedPeak = 10
+        #expect(try #require(Output(input)).mel != exact.mel)
+    }
+
     @Test func harmonicPart() {
         var note = OuHifisamplerNote()
         OuHifisamplerNoteInit(&note)

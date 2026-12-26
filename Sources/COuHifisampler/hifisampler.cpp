@@ -164,6 +164,9 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
         if (samples.empty()) waveMax = peak;
         else if (note.peak >= 0 && !OuHifisamplerNeedsHarmonic(&note)) waveMax = static_cast<float>(static_cast<double>(peak) * noiseGain(note));
         else waveMax = peakOf(samples.data(), recording.count);
+    } else if (!samples.empty()) {
+        // The caller may only know it roughly, and the whole recording cannot have a lower peak than the part that is here.
+        waveMax = std::max(waveMax, peakOf(samples.data(), recording.count));
     }
     if (waveMax >= 0.5f) {
         scale = 0.5f / waveMax;
