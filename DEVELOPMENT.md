@@ -49,6 +49,7 @@ Coalesce and Hifisampler allow small rounding differences from math library func
 For every pull request and push to `main`, [CI](.github/workflows/ci.yml) runs the Swift tests on Linux, builds the package
 with the oldest supported Swift version, and fails if the files in `wasm/` do not match a fresh build. The
 [wasm tests](.github/workflows/wasm.yml) and the comparison with OpenUtau run when `wasm/` or a test fixture changes.
+If they do not match on `main`, CI also opens a pull request that updates them. Its checks start after someone approves them there.
 Nothing is built for Apple platforms, so run `swift test` on a Mac as well.
 
 ## Updating upstream code
