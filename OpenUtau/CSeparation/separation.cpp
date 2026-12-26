@@ -132,7 +132,7 @@ void Separation::synthesize(const Piece &piece, const float *mask) {
 Separation *SeparationCreate(const float *samples, int32_t count, int32_t longest_piece) {
     if (count < 0 || count > kLongestRecording || !areFinite(samples, count)) return nullptr;
     std::unique_ptr<Separation> separation;
-    const bool isMade = attempt([&] {
+    const bool isMade = ou::attempt([&] {
         separation = std::make_unique<Separation>();
         separation->samples.assign(samples, samples + count);
         separation->harmonic.resize(count);
@@ -160,14 +160,14 @@ int32_t SeparationFrameCount(const Separation *separation, int32_t piece) {
 const float *SeparationSpectrum(Separation *separation, int32_t piece) {
     if (SeparationFrameCount(separation, piece) == 0) return nullptr;
     separation->current = -1;
-    if (!attempt([&] { separation->analyze(separation->pieces[piece]); })) return nullptr;
+    if (!ou::attempt([&] { separation->analyze(separation->pieces[piece]); })) return nullptr;
     separation->current = piece;
     return separation->spectrum.data();
 }
 
 int32_t SeparationApplyMask(Separation *separation, int32_t piece, const float *mask, int32_t count) {
     if (piece < 0 || piece != separation->current || static_cast<size_t>(count) != separation->spectrum.size() || !areFinite(mask, count)) return 0;
-    return attempt([&] { separation->synthesize(separation->pieces[piece], mask); });
+    return ou::attempt([&] { separation->synthesize(separation->pieces[piece], mask); });
 }
 
 const float *SeparationHarmonic(const Separation *separation) { return separation->harmonic.data(); }

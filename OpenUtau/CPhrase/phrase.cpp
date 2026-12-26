@@ -229,7 +229,7 @@ struct Phrase {
     bool grow(int64_t frames) {
         if (frames <= count()) return true;
         const size_t n = static_cast<size_t>(frames), values = n * kBins;
-        if (!attempt([&] {
+        if (!ou::attempt([&] {
                 for (auto *each : {&f0, &gender, &breathiness, &stretch, &modulation}) reserve(*each, n);
                 reserve(isUsed, n);
                 reserve(spectrum, values);
@@ -289,7 +289,7 @@ PhraseResult PhraseFindRange(const PhraseSource *source, const PhraseSegment *se
     if (checked != kPhraseOk) return checked;
     float gain = 0;
     bool isFinite = false;
-    if (!attempt([&] {
+    if (!ou::attempt([&] {
             const std::vector<float> samples = cut(*source, source->samples, frames.from, frames.to);
             const double leveling = levelingGain(samples, source->f0 + (frames.from - source->first_frame), frames.to - frames.from,
                                                  static_cast<double>(configFor(source->hop_size).f0_floor), source->peak, segment->normalize);
@@ -318,7 +318,7 @@ PhraseResult PhraseAnalyze(const PhraseSource *source, const PhraseRange *range,
     const PhraseResult checked = checkRange(*source, from, to, true);
     if (checked != kPhraseOk) return checked;
     bool isDone = false;
-    const bool hadMemory = attempt([&] {
+    const bool hadMemory = ou::attempt([&] {
         const AnalysisConfig config = configFor(source->hop_size);
         const float gain = range->gain;
         const int64_t count = to - from, values = count * kBins;
@@ -354,7 +354,7 @@ PhraseResult PhraseAnalyze(const PhraseSource *source, const PhraseRange *range,
 Phrase *PhraseCreate(int32_t hop_size, int32_t has_harmonics) {
     if (!isHopSize(hop_size, has_harmonics != 0)) return nullptr;
     std::unique_ptr<Phrase> phrase;
-    if (!attempt([&] { phrase = std::make_unique<Phrase>(); })) return nullptr;
+    if (!ou::attempt([&] { phrase = std::make_unique<Phrase>(); })) return nullptr;
     const AnalysisConfig config = configFor(hop_size);
     phrase->hopSize = hop_size;
     phrase->hasHarmonics = has_harmonics != 0;
@@ -394,7 +394,7 @@ PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseS
         if (!stretch.at(lower + skip + at - start, frame)) return kPhraseFailed;
     }
     std::vector<double> row;
-    if (!attempt([&] { row.resize(kBins); }) || !phrase->grow(end + 1)) return kPhraseFailed;
+    if (!ou::attempt([&] { row.resize(kBins); }) || !phrase->grow(end + 1)) return kPhraseFailed;
 
     const int64_t values = (frames.to - frames.from) * kBins;
     const double gender = segment->gender, breathiness = segment->breathiness;
@@ -499,7 +499,7 @@ PhraseResult PhraseSetCurves(Phrase *phrase, const PhraseCurves *curves, int32_t
     // No frames come after this, so more values are of no use.
     const int64_t used = std::min<int64_t>(count, phrase->count());
     std::vector<double> copies[4];
-    if (!attempt([&] {
+    if (!ou::attempt([&] {
             for (int i = 0; i < 4; i++) {
                 if (given[i]) copies[i].assign(given[i], given[i] + used);
             }
@@ -534,7 +534,7 @@ PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voici
         return kPhraseOk;
     }
     bool isFinite = true;
-    const bool hadMemory = attempt([&] {
+    const bool hadMemory = ou::attempt([&] {
         std::vector<double> y(samples), tensions(count, bounded(tension)), voicings(count, voicing), gender = phrase->gender,
             breathiness = phrase->breathiness;
         addCurve(gender, phrase->genderCurve);

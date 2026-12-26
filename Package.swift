@@ -2,30 +2,38 @@
 import PackageDescription
 
 let package = Package(
-    name: "worldline-kit",
+    name: "ou-render-kit",
     products: [
+        .library(name: "COuWavtool", targets: ["COuWavtool"]),
+        .library(name: "COuHifisampler", targets: ["COuHifisampler"]),
         .library(name: "CWorldline", targets: ["CWorldline"]),
         .library(name: "CSeparation", targets: ["CSeparation"]),
         .library(name: "CPhrase", targets: ["CPhrase"]),
     ],
     targets: [
+        .target(name: "COuWavtool", path: "OpenUtau/COuWavtool", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
+        .target(name: "COuHifisampler", path: "Hifisampler/COuHifisampler", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
         .target(
             name: "CWorld",
+            path: "Vendor/WORLD",
             exclude: ["LICENSE.txt"]
         ),
         .target(
             name: "CPyin",
+            path: "Vendor/libpyin",
             exclude: ["libgvps/LICENSE"],
             cSettings: [.define("FP_TYPE", to: "double"), .headerSearchPath(".")]
         ),
         .target(
             name: "CWorldline",
             dependencies: ["CWorld", "CPyin"],
-            exclude: ["LICENSE.txt"],
+            path: "OpenUtau/CWorldline",
             cxxSettings: [.define("FP_TYPE", to: "double"), .headerSearchPath(".")]
         ),
-        .target(name: "CSeparation", dependencies: ["CWorld"], cxxSettings: [.headerSearchPath("../Shared")]),
-        .target(name: "CPhrase", dependencies: ["CWorldline"], cxxSettings: [.headerSearchPath("../Shared")]),
+        .target(name: "CSeparation", dependencies: ["CWorld"], path: "OpenUtau/CSeparation", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
+        .target(name: "CPhrase", dependencies: ["CWorldline"], path: "OpenUtau/CPhrase", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
+        .testTarget(name: "OuWavtoolTests", dependencies: ["COuWavtool"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "OuHifisamplerTests", dependencies: ["COuHifisampler"], resources: [.copy("Fixtures")]),
         .testTarget(name: "SeparationTests", dependencies: ["CSeparation"]),
         .testTarget(name: "PhraseTests", dependencies: ["CPhrase"]),
     ],
