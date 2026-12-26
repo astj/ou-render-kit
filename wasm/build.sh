@@ -8,7 +8,7 @@ objects=$(mktemp -d)
 trap 'rm -rf "$objects"' EXIT
 
 flags="--target=wasm32-wasi -O3 -DNDEBUG -DFP_TYPE=double"
-for folder in CWorld CPyin CWorldline; do flags+=" -ISources/$folder/include -ISources/$folder"; done
+for folder in CWorld CPyin CWorldline CSeparation; do flags+=" -ISources/$folder/include -ISources/$folder"; done
 export zig objects flags
 compile() {
     case $1 in
@@ -20,7 +20,9 @@ compile() {
 export -f compile
 find Sources -name '*.c' -o -name '*.cpp' | sort | xargs -P 4 -I{} bash -c 'set -euo pipefail; compile {}'
 
-exports=(F0FrameCount F0 InitAnalysisConfig WorldAnalysisF0In WorldSynthesisSampleCount WorldSynthesis malloc free)
+exports=(F0FrameCount F0 InitAnalysisConfig WorldAnalysisF0In WorldSynthesisSampleCount WorldSynthesis
+    SeparationCreate SeparationPieceCount SeparationFrameCount SeparationSpectrum SeparationApplyMask SeparationHarmonic SeparationFree
+    malloc free)
 $zig c++ --target=wasm32-wasi -O3 -mexec-model=reactor -s "$objects"/*.o -o wasm/worldline.wasm "${exports[@]/#/-Wl,--export=}"
 chmod 644 wasm/worldline.wasm
 ls -l wasm/worldline.wasm

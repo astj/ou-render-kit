@@ -10,7 +10,9 @@
 使い方:
 
 - Swift: `CWorldline` を依存に加える。関数は `Sources/CWorldline/include/cworldline.h` にある。
+- Swift で、倍音と雑音を分けるネットワーク（hnsep）の前後の計算も使うとき: `CSeparation` を依存に加える。関数は `Sources/CSeparation/include/cseparation.h` にある。OpenUtau の C# のコードを C++ に移植したもので、WORLDLINE-R1.1 と Hifisampler が使う。モデルと、それを動かす部分は入っていない。
 - WebAssembly: `wasm/worldline.wasm` を使う。同じ関数と `malloc` / `free` を公開している。`wasm/build.sh` で作り直せる。
-- `node wasm/compare.mjs <OpenUtau のフォルダ>` で、本家の wasm と出力が一致することを確かめる。
+- `swift test` と `node wasm/test-separation.mjs` で、`CSeparation` を確かめる。
+- `node wasm/compare.mjs <OpenUtau のフォルダ>` で、合成の出力が本家の wasm と一致することを確かめる。
 
 ライセンスは [MIT](LICENSE)（自作の部分）と、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にある各ソフトウェアのものです。ビルドしたものを配るときは、`THIRD_PARTY_NOTICES.md` の内容（wasm では `wasm/licenses` も）を添えてください。

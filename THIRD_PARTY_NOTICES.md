@@ -8,6 +8,7 @@ licensed (see [LICENSE](LICENSE)). Whatever is built from it has to come with th
 <https://github.com/openutau/OpenUtau>, commit `edd6c4a`
 
 - `Sources/CWorldline` is `cpp/worldline` of OpenUtau.
+- `Sources/CSeparation` is a C++ port of `OpenUtau.Core/Analysis/Hnsep.cs`, without what runs the network.
 
 Local changes:
 
