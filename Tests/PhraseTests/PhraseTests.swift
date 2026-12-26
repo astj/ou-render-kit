@@ -427,4 +427,27 @@ struct PhraseTests {
         #expect(samples == [2])
         #expect(PhraseApplyGains(nil, 0, nil, nil, 0) == kPhraseOk)
     }
+
+    @Test func direct() {
+        let recording = [Float](repeating: 0.5, count: 44100)
+        // 10 ms up, 80 ms at 2, 10 ms down.
+        let envelope = [(0.0, 0.0), (10, 2), (10, 2), (90, 2), (100, 0)].map { PhraseEnvelopePoint(x: $0.0, y: $0.1) }
+        func apply(offset: Double = 100, cutoff: Double = -200, position: Double = 50, count: Int = 8820,
+                   envelope: [PhraseEnvelopePoint] = envelope) -> (PhraseResult, [Float]) {
+            var samples = [Float](repeating: 0.25, count: count)
+            let result = PhraseApplyDirect(&samples, Int32(count), recording, 44100, offset, cutoff, position, envelope, Int32(envelope.count))
+            return (result, samples)
+        }
+        let (result, samples) = apply()
+        #expect(result == kPhraseOk)
+        #expect(samples[2204] == 0.25 && samples[2205] == 0 && abs(samples[2205 + 220] - 0.4989) < 0.001)
+        #expect(samples[2205 + 2000] == 1 && abs(samples[2205 + 4200] - 0.4762) < 0.001 && samples[2205 + 4411] == 0.25)
+        // The part of the recording is shorter than the envelope.
+        #expect(apply(cutoff: -20).1[2205 + 881] == 1 && apply(cutoff: -20).1[2205 + 882] == 0.25)
+        #expect(apply(cutoff: 880).1[2205 + 881] == 1 && apply(cutoff: 880).1[2205 + 883] == 0.25)
+        #expect(apply(cutoff: 900).0 == kPhraseEmpty && apply(offset: 1e9).0 == kPhraseEmpty)
+        #expect(apply(position: -20).1[0] == 1 && apply(position: 1e9).1.allSatisfy { $0 == 0.25 } && apply(count: 0).0 == kPhraseOk)
+        #expect(apply(offset: .nan).0 == kPhraseFailed && apply(envelope: envelope.reversed()).0 == kPhraseFailed)
+        #expect(apply(offset: -1e9, cutoff: -1e9, position: -1e9).0 == kPhraseOk)
+    }
 }

@@ -1,5 +1,5 @@
 // Ported from OpenUtau (MIT, Copyright (c) 2014 StAkira): Render/Worldline.cs, and
-// ApplyDynamics of Render/Renderers.cs
+// ApplyDynamics of Render/Renderers.cs, AddDirects of Classic/WorldlineRenderer.cs, ApplyEnvelope of Classic/ResamplerItem.cs
 #include "cphrase.h"
 
 #include <algorithm>
@@ -581,5 +581,38 @@ PhraseResult PhraseApplyGains(float *samples, int32_t sample_count, const float 
         start = end;
     }
     for (int32_t j = start; j < sample_count; j++) samples[j] *= gains[gain_count - 1];
+    return kPhraseOk;
+}
+
+PhraseResult PhraseApplyDirect(float *samples, int32_t sample_count, const float *recording, int32_t recording_count, double offset,
+                               double cutoff, double position, const PhraseEnvelopePoint *envelope, int32_t point_count) {
+    if (sample_count < 0 || recording_count < 0 || point_count < 1 || !envelope || (!samples && sample_count > 0) ||
+        (!recording && recording_count > 0) || !isSane(offset) || !isSane(cutoff) || !isSane(position)) {
+        return kPhraseFailed;
+    }
+    for (int32_t i = 0; i < point_count; i++) {
+        if (!isSane(envelope[i].x) || !isSane(envelope[i].y) || (i > 0 && envelope[i].x < envelope[i - 1].x)) return kPhraseFailed;
+    }
+    // What is sane in milliseconds fits here.
+    const auto toSamples = [](double ms) { return static_cast<int64_t>(ms / 1000 * kSampleRate); };
+    const int64_t skipped = toSamples(offset), rest = toSamples(cutoff), start = toSamples(position);
+    const int64_t first = std::max<int64_t>(skipped, 0);
+    const int64_t end = std::min<int64_t>(recording_count, rest < 0 ? first - rest : recording_count - rest);
+    if (end <= first) return kPhraseEmpty;
+    int32_t next = 0;
+    for (int64_t i = 0; i < end - first; i++) {
+        while (next < point_count && static_cast<double>(i) > envelope[next].x * kSampleRate / 1000) next++;
+        if (next == point_count) break;
+        const int64_t at = start + i;
+        if (at < 0) continue;
+        if (at >= sample_count) break;
+        double gain = envelope[next].y;
+        if (next > 0) {
+            const PhraseEnvelopePoint a = envelope[next - 1], b = envelope[next];
+            // The loop above leaves a.x < i <= b.x.
+            gain = a.y + (b.y - a.y) * (static_cast<double>(i) * 1000 / kSampleRate - a.x) / (b.x - a.x);
+        }
+        samples[at] = static_cast<float>(recording[first + i] * gain);
+    }
     return kPhraseOk;
 }

@@ -24,7 +24,7 @@ find Sources -name '*.c' -o -name '*.cpp' | sort | xargs -P 4 -I{} bash -c 'set 
 exports=(F0FrameCount F0 InitAnalysisConfig WorldAnalysisF0In WorldSynthesisSampleCount WorldSynthesis
     SeparationCreate SeparationPieceCount SeparationFrameCount SeparationSpectrum SeparationApplyMask SeparationHarmonic SeparationFree
     PhraseFindRange PhraseAnalysisSize PhraseAnalyze PhraseCreate PhraseAdd PhraseSetNote PhraseSetPitch PhraseSetCurves PhraseFrameCount
-    PhraseF0 PhraseSampleCount PhraseSynthesize PhraseFree PhraseApplyGains
+    PhraseF0 PhraseSampleCount PhraseSynthesize PhraseFree PhraseApplyGains PhraseApplyDirect
     malloc free)
 $zig c++ --target=wasm32-wasi -O3 -mexec-model=reactor -s "$objects"/*.o -o wasm/worldline.wasm "${exports[@]/#/-Wl,--export=}"
 chmod 644 wasm/worldline.wasm
