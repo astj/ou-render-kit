@@ -1,4 +1,4 @@
-// Checks that worldline.wasm sounds the same as the one in a checkout of OpenUtau.
+// Compares ou-render.wasm synthesis with OpenUtau's worldline.wasm.
 // usage: node wasm/compare.mjs <OpenUtau checkout>
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -71,7 +71,7 @@ const samples = Float32Array.from({ length: RATE * 3 }, (_, i) => {
   seed = (seed * 48271) % 2147483647
   return 0.2 * x + 0.01 * (seed / 2147483647 - 0.5)
 })
-const ours = new URL('./worldline.wasm', import.meta.url)
+const ours = new URL('./ou-render.wasm', import.meta.url)
 const theirs = join(process.argv[2], 'runtimes/wasm/native/worldline.wasm')
 const constant = (value) => () => value
 /** Gender, tension, breathiness, voicing. */

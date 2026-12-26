@@ -1,4 +1,4 @@
-// Checks ou-classic.wasm with the phrases and notes that the Swift tests use, and shows how to call it.
+// Checks ou-render.wasm with the phrases and notes that the Swift tests use, and shows how to call it.
 // usage: node wasm/test.mjs
 import { readFileSync } from 'node:fs'
 
@@ -8,7 +8,7 @@ const recording = JSON.parse(read('../Hifisampler/Tests/OuHifisamplerTests/Fixtu
 const KINDS = { convergence: 0, coalesce: 1, simple: 2 }
 const NOTE_BYTES = 64, HIFISAMPLER_NOTE_BYTES = 168
 
-const module = new WebAssembly.Module(read('ou-classic.wasm'))
+const module = new WebAssembly.Module(read('ou-render.wasm'))
 // Only there for messages of the C++ library when the program ends.
 const imports = {}
 for (const { module: from, name } of WebAssembly.Module.imports(module)) (imports[from] ??= {})[name] = () => 8

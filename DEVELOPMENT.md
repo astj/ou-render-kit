@@ -5,8 +5,8 @@
 This package combines worldline-kit and ou-classic-kit. Both histories were imported with Git subtree.
 Keep mechanical moves in their own commit so changes to the implementation can be reviewed separately.
 
-Preserve the SwiftPM product and module names, public C APIs, and the two wasm binaries and their exports.
-Keep the source list for each wasm build scoped to its components. When moving DSP code, preserve operation
+Preserve the SwiftPM product and module names, public C APIs, and the exports of `ou-render.wasm`.
+When moving DSP code, preserve operation
 order, floating-point precision, rounding and random-number behavior.
 
 ## Build and test
@@ -21,8 +21,7 @@ swift test --sanitize thread
 
 On Linux, use `ASAN_OPTIONS=detect_leaks=0 swift test --sanitize address` if XCTest itself reports leaks.
 
-Rebuild the affected wasm binary with Zig 0.17.1 and commit it with the source change. Run the commands below from the repository root.
-To rebuild just one module, use `wasm/build-worldline.sh` or `wasm/build-ou-classic.sh`.
+Rebuild `wasm/ou-render.wasm` with Zig 0.17.1 and commit it with the source change. Run the commands below from the repository root.
 
 ```sh
 wasm/build.sh

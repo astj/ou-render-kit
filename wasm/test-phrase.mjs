@@ -1,8 +1,8 @@
-// Checks the functions of cphrase.h in worldline.wasm, and shows how to call them.
+// Checks the functions of cphrase.h in ou-render.wasm, and shows how to call them.
 // usage: node wasm/test-phrase.mjs
 import { readFileSync } from 'node:fs'
 
-const module = new WebAssembly.Module(readFileSync(new URL('worldline.wasm', import.meta.url)))
+const module = new WebAssembly.Module(readFileSync(new URL('ou-render.wasm', import.meta.url)))
 // Only there for messages of the C++ library when the program ends.
 const imports = {}
 for (const { module: from, name } of WebAssembly.Module.imports(module)) (imports[from] ??= {})[name] = () => 8

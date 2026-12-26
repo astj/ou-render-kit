@@ -1,6 +1,6 @@
 # ou-render-kit
 
-An unofficial Swift package and two WebAssembly modules for parts of [OpenUtau](https://github.com/openutau/OpenUtau)'s singing synthesis pipeline.
+An unofficial Swift package and a WebAssembly module for parts of [OpenUtau](https://github.com/openutau/OpenUtau)'s singing synthesis pipeline.
 
 ## Targets
 
@@ -14,8 +14,7 @@ Each target listed below is available as a SwiftPM library product with a C API.
 | [COuWavtool](OpenUtau/COuWavtool/README.md) | CLASSIC wavtools (simple, convergence, coalesce) | C++ port of C# | MIT |
 | [COuHifisampler](Hifisampler/COuHifisampler/README.md) | CLASSIC Hifisampler processing around the vocoder | C++ port of OpenUtau's Hifisampler | Apache-2.0, MIT, ISC, BSD-3-Clause |
 
-For WebAssembly, [worldline.wasm](wasm/worldline.wasm) contains CWorldline, CPhrase and CSeparation.
-[ou-classic.wasm](wasm/ou-classic.wasm) contains COuWavtool and COuHifisampler. Applications supply the neural models and run inference.
+[ou-render.wasm](wasm/ou-render.wasm) exposes all five targets through one instance and one linear memory. Applications supply the neural models and run inference.
 
 ## Licenses
 

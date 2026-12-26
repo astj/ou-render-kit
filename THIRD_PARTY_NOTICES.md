@@ -6,16 +6,16 @@ The components below retain their upstream licenses and notices.
 
 Include this notice and the root license when distributing builds. For a build containing
 `COuHifisampler`, also include the full [Apache License 2.0](Hifisampler/LICENSE).
-For either bundled wasm binary, include the [musl](wasm/licenses/musl.txt) and
+The bundled `wasm/ou-render.wasm` includes all five components, so distribute it with that Apache license and the [musl](wasm/licenses/musl.txt) and
 [cloudlibc](wasm/licenses/cloudlibc.txt) notices from the Zig runtime.
 
-| SwiftPM product | Third-party components used | Included in |
-| --- | --- | --- |
-| CWorldline | OpenUtau, WORLD (including Ooura FFT), libpyin and its bundled libgvps | `worldline.wasm` |
-| CPhrase | OpenUtau and the dependencies of CWorldline | `worldline.wasm` |
-| CSeparation | OpenUtau and WORLD (including Ooura FFT) | `worldline.wasm` |
-| COuWavtool | OpenUtau and NWaves | `ou-classic.wasm` |
-| COuHifisampler | OpenUtau, hifisampler, SingingVocoders, librosa and ciglet | `ou-classic.wasm` |
+| SwiftPM product | Third-party components used |
+| --- | --- |
+| CWorldline | OpenUtau, WORLD (including Ooura FFT), libpyin and its bundled libgvps |
+| CPhrase | OpenUtau and the dependencies of CWorldline |
+| CSeparation | OpenUtau and WORLD (including Ooura FFT) |
+| COuWavtool | OpenUtau and NWaves |
+| COuHifisampler | OpenUtau, hifisampler, SingingVocoders, librosa and ciglet |
 
 ## OpenUtau
 
@@ -356,9 +356,9 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Zig runtime in both wasm binaries
+## Zig runtime in ou-render.wasm
 
-`wasm/worldline.wasm` and `wasm/ou-classic.wasm` include parts of the C and C++ runtime libraries
+`wasm/ou-render.wasm` includes parts of the C and C++ runtime libraries
 shipped with Zig. The LLVM exception to Apache-2.0 covers the embedded LLVM and applicable
 wasi-libc runtime portions. The separate musl and cloudlibc notices are included in
 [wasm/licenses](wasm/licenses).
