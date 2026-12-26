@@ -10,7 +10,8 @@ licensed (see [LICENSE](LICENSE)). Whatever is built from it has to come with th
 - `Sources/CWorldline` is `cpp/worldline` of OpenUtau.
 - `Sources/CSeparation` is a C++ port of `OpenUtau.Core/Analysis/Hnsep.cs`, without what runs the network.
 - `Sources/CPhrase` is a C++ port of the phrase synthesis in `OpenUtau.Core/Render/Worldline.cs`, and of
-  `ApplyDynamics` in `OpenUtau.Core/Render/Renderers.cs`.
+  `ApplyDynamics` in `OpenUtau.Core/Render/Renderers.cs`, `AddDirects` in `OpenUtau.Core/Classic/WorldlineRenderer.cs` and
+  `ApplyEnvelope` in `OpenUtau.Core/Classic/ResamplerItem.cs`.
 
 Local changes:
 

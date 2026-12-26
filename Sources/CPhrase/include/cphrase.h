@@ -127,6 +127,18 @@ void PhraseFree(Phrase *phrase);
 // end.
 PhraseResult PhraseApplyGains(float *samples, int32_t sample_count, const float *gains, const int32_t *ends, int32_t gain_count);
 
+typedef struct PhraseEnvelopePoint {
+    // Milliseconds from the start of the sound, not less than that of the point before, and what to multiply with.
+    double x, y;
+} PhraseEnvelopePoint;
+
+// Puts a part of a recording into the audio of a phrase as it is, for breaths and other sounds that are not to be stretched
+// ("direct" of OpenUtau). It takes the place of what is there, up to where the part, the audio or the envelope ends. Add a
+// segment with volume 0 for it, so that the phrase has room and the sounds next to it keep their fades. `offset` and `cutoff` are
+// as in PhraseSegment, and `position` is where it starts in the phrase, in milliseconds.
+PhraseResult PhraseApplyDirect(float *samples, int32_t sample_count, const float *recording, int32_t recording_count, double offset,
+                               double cutoff, double position, const PhraseEnvelopePoint *envelope, int32_t point_count);
+
 #ifdef __cplusplus
 }
 #endif
