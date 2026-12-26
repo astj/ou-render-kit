@@ -18,6 +18,6 @@ Each target listed below is available as a SwiftPM library product with a C API.
 
 ## Licenses
 
-Original code outside `Hifisampler/` is [MIT licensed](LICENSE). Project contributions under `Hifisampler/`, including its tests and fixtures, use [Apache-2.0](Hifisampler/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream licenses and the files to include when distributing each build.
+Original code outside `Hifisampler/` is [MIT licensed](LICENSE). Project contributions under `Hifisampler/`, including its tests and fixtures, use [Apache-2.0](Hifisampler/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream licenses and the files to include when distributing each build. For `ou-render.wasm`, that is [ou-render.LICENSES.txt](wasm/ou-render.LICENSES.txt) alone.
 
 For build and test instructions, see [Development](DEVELOPMENT.md).

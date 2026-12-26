@@ -9,8 +9,8 @@ Sections give a revision of their own only where OpenUtau pins one.
 
 Include this notice and the root license when distributing builds. For a build containing
 `COuHifisampler`, also include the full [Apache License 2.0](Hifisampler/LICENSE).
-The bundled `wasm/ou-render.wasm` includes all five components, so distribute it with that Apache license and the [musl](wasm/licenses/musl.txt) and
-[cloudlibc](wasm/licenses/cloudlibc.txt) notices from the Zig runtime.
+Distribute the bundled `wasm/ou-render.wasm` with [ou-render.LICENSES.txt](wasm/ou-render.LICENSES.txt) instead, which has everything it needs in one file.
+`wasm/build-licenses.mjs` makes that file from the sections below, and adds the full text of each file they link to.
 
 | SwiftPM product | Third-party components used |
 | --- | --- |
@@ -29,7 +29,6 @@ The bundled `wasm/ou-render.wasm` includes all five components, so distribute it
 - `OpenUtau/CPhrase` is a C++ port of the phrase synthesis in `OpenUtau.Core/Render/Worldline.cs`, and of
   `ApplyDynamics` in `OpenUtau.Core/Render/Renderers.cs`, `AddDirects` in `OpenUtau.Core/Classic/WorldlineRenderer.cs` and
   `ApplyEnvelope` in `OpenUtau.Core/Classic/ResamplerItem.cs`.
-
 - `OpenUtau/COuWavtool` ports the wavtools of OpenUtau's CLASSIC renderer.
 - `Hifisampler/COuHifisampler` ports its Hifisampler resampler.
 
@@ -68,7 +67,7 @@ SOFTWARE.
 
 <https://github.com/mmorise/World>, commit `f8dd5fb`, with OpenUtau's `world.patch` applied
 
-- `Vendor/WORLD`
+- `Vendor/WORLD` analyzes and synthesizes voices.
 
 Local changes:
 
@@ -161,7 +160,7 @@ DATE    : 22 January 2016
 
 <https://github.com/Sleepwalking/libpyin>, commit `b381353`, with OpenUtau's `libpyin.patch` applied
 
-- `Vendor/libpyin`
+- `Vendor/libpyin` estimates pitch.
 
 Local change: `pyin.h` defaults `FP_TYPE` to `double` and declares C linkage for C++. The test program and its
 `external` folder are left out.
@@ -200,7 +199,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 <https://github.com/Sleepwalking/libgvps>, commit `2f1b410`
 
-- `Vendor/libpyin/libgvps`
+- `Vendor/libpyin/libgvps` finds the best path through the pitch candidates of libpyin. It has no local changes.
 
 ```
 Copyright (c) 2015, Kanru Hua
@@ -236,7 +235,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 <https://github.com/ar1st0crat/NWaves>, version 0.9.6 (commit `fa3e07e`), the NuGet package OpenUtau depends on
 
-The zero-phase peak filter in `OpenUtau/COuWavtool/phase.cpp` is based on NWaves.
+The zero-phase peak filter in `OpenUtau/COuWavtool/phase.cpp` is based on NWaves, rewritten in C++.
 
 ```
 MIT License
@@ -297,8 +296,12 @@ SOFTWARE.
 
 <https://github.com/openhachimi/hifisampler>
 
-OpenUtau's Hifisampler is a port of it. It is under the Apache License 2.0; see
-[LICENSE](Hifisampler/LICENSE). The files in `Hifisampler/COuHifisampler` that come from it say what was changed.
+OpenUtau's Hifisampler is a port of it, and `Hifisampler/COuHifisampler` is a port of that. It is under the
+[Apache License 2.0](Hifisampler/LICENSE).
+
+Changes: it was translated from Python to C# for OpenUtau, and from there to C++. It leaves the neural networks to the
+caller, can work on a part of a recording, splits long notes, and leaves out the loop mode. The files that come from it
+say what was changed in each.
 
 The neural network models used by Hifisampler are distributed separately.
 
@@ -306,7 +309,8 @@ The neural network models used by Hifisampler are distributed separately.
 
 <https://github.com/openvpi/SingingVocoders>
 
-The mel spectrogram in `Hifisampler/COuHifisampler/mel.cpp` is from there.
+The mel spectrogram in `Hifisampler/COuHifisampler/mel.cpp` is from there, by way of hifisampler and OpenUtau, and
+translated to C++.
 
 ```
 MIT License
@@ -336,7 +340,7 @@ SOFTWARE.
 
 <https://github.com/librosa/librosa>
 
-The mel bands in `Hifisampler/COuHifisampler/mel.cpp` follow it.
+The mel bands in `Hifisampler/COuHifisampler/mel.cpp` follow it, rewritten in C++.
 
 ```
 Copyright (c) 2013--2026, librosa development team.
@@ -358,7 +362,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 <https://github.com/Sleepwalking/ciglet>
 
-The model of the glottal source in `Hifisampler/COuHifisampler/glottal.cpp` is ported from it.
+The model of the glottal source in `Hifisampler/COuHifisampler/glottal.cpp` is ported from it, by way of
+OpenUtau, and translated to C++.
 
 ```
 Copyright (c) 2016-2019, Kanru Hua
@@ -392,7 +397,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Zig runtime in ou-render.wasm
 
-`wasm/ou-render.wasm` includes parts of the C and C++ runtime libraries
-shipped with Zig 0.17.1. The LLVM exception to Apache-2.0 covers the embedded LLVM and applicable
-wasi-libc runtime portions. The separate musl and cloudlibc notices are included in
-[wasm/licenses](wasm/licenses).
+`wasm/ou-render.wasm` includes parts of the runtime libraries shipped with Zig 0.17.1, unchanged:
+
+- Zig's own runtime code, under the [MIT License of Zig](wasm/licenses/zig.txt).
+- [musl](wasm/licenses/musl.txt) and [cloudlibc](wasm/licenses/cloudlibc.txt), as parts of wasi-libc.
+- The C++ libraries of LLVM and the rest of wasi-libc. They need no notice here, since the LLVM exception to Apache-2.0
+  covers code that is embedded by compiling.
