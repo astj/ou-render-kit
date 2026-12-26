@@ -35,7 +35,7 @@ ZIG="python3 -m ziglang" wasm/build.sh   # wasm を作り直す（pip install zi
 node wasm/test.mjs
 ```
 
-C++ を変えたら `swift test --sanitize address` と `--sanitize thread` でも回し、wasm を作り直して一緒に commit する。テストに使う音は計算で作ったもので、音源は使っていない。
+C++ を変えたら `swift test --sanitize address` と `--sanitize thread` でも回し（Linux の `address` は XCTest 自身のリークを報告するので、`ASAN_OPTIONS=detect_leaks=0` を付ける）、wasm を作り直して一緒に commit する。テストに使う音は計算で作ったもので、音源は使っていない。
 
 CPU と wasm の間では、`coalesce` と Hifisampler の結果が丸め誤差の範囲で違うことがある（指数や対数の関数が別の実装のため）。`simple` と `convergence` は同じになる。
 
