@@ -4,6 +4,9 @@ Original ou-render-kit code outside `Hifisampler/`, including `Sources/Shared` a
 Project contributions under `Hifisampler/`, including the Swift tests and JSON fixtures in `Hifisampler/Tests/`, are distributed under [Apache-2.0](Hifisampler/LICENSE).
 The components below retain their upstream licenses and notices.
 
+Except for the Zig runtime, everything below comes from OpenUtau commit `edd6c4a` or is used as that commit references it.
+Sections give a revision of their own only where OpenUtau pins one.
+
 Include this notice and the root license when distributing builds. For a build containing
 `COuHifisampler`, also include the full [Apache License 2.0](Hifisampler/LICENSE).
 The bundled `wasm/ou-render.wasm` includes all five components, so distribute it with that Apache license and the [musl](wasm/licenses/musl.txt) and
@@ -13,7 +16,7 @@ The bundled `wasm/ou-render.wasm` includes all five components, so distribute it
 | --- | --- |
 | CWorldline | OpenUtau, WORLD (including Ooura FFT), libpyin and its bundled libgvps |
 | CPhrase | OpenUtau and the dependencies of CWorldline |
-| CSeparation | OpenUtau and WORLD (including Ooura FFT) |
+| CSeparation | OpenUtau, vocal-remover and WORLD (including Ooura FFT) |
 | COuWavtool | OpenUtau and NWaves |
 | COuHifisampler | OpenUtau, hifisampler, SingingVocoders, librosa and ciglet |
 
@@ -231,7 +234,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## NWaves
 
-<https://github.com/ar1st0crat/NWaves>
+<https://github.com/ar1st0crat/NWaves>, version 0.9.6 (commit `fa3e07e`), the NuGet package OpenUtau depends on
 
 The zero-phase peak filter in `OpenUtau/COuWavtool/phase.cpp` is based on NWaves.
 
@@ -239,6 +242,37 @@ The zero-phase peak filter in `OpenUtau/COuWavtool/phase.cpp` is based on NWaves
 MIT License
 
 Copyright (c) 2017 Tim
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## vocal-remover
+
+<https://github.com/yxlllc/vocal-remover>, derived from <https://github.com/tsurumeso/vocal-remover>
+
+OpenUtau's `Hnsep.cs`, which `OpenUtau/CSeparation` is ported from, names it as the source of the hnsep network.
+The port covers only the processing before and after the network. The model is distributed separately.
+
+```
+MIT License
+
+Copyright (c) 2019 tsurumeso
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -359,6 +393,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## Zig runtime in ou-render.wasm
 
 `wasm/ou-render.wasm` includes parts of the C and C++ runtime libraries
-shipped with Zig. The LLVM exception to Apache-2.0 covers the embedded LLVM and applicable
+shipped with Zig 0.17.1. The LLVM exception to Apache-2.0 covers the embedded LLVM and applicable
 wasi-libc runtime portions. The separate musl and cloudlibc notices are included in
 [wasm/licenses](wasm/licenses).
