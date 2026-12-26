@@ -1,0 +1,48 @@
+# Development
+
+## Build and test
+
+Run the native tests with SwiftPM. After a C or C++ change, run both sanitizers separately.
+
+```sh
+swift test
+swift test --sanitize address
+swift test --sanitize thread
+```
+
+On Linux, use `ASAN_OPTIONS=detect_leaks=0 swift test --sanitize address` if XCTest itself reports leaks.
+
+Rebuild the affected wasm binary with Zig 0.17.1 and commit it with the source change. Run the commands below from the repository root.
+To rebuild just one module, use `wasm/build-worldline.sh` or `wasm/build-ou-classic.sh`.
+
+```sh
+wasm/build.sh
+node wasm/test-phrase.mjs
+node wasm/test-separation.mjs
+node wasm/test.mjs
+```
+
+With Zig installed via `pip install ziglang==0.17.1`, use `ZIG="python3 -m ziglang" wasm/build.sh`.
+To compare synthesis against OpenUtau's bundled worldline.wasm, run `node wasm/compare.mjs /path/to/OpenUtau`.
+
+The CLASSIC tests use synthetic audio. Native and wasm outputs should match for simple and convergence.
+Coalesce and Hifisampler allow small rounding differences from math library functions.
+
+## Updating upstream code
+
+The OpenUtau import and ports are based on `edd6c4a`. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
+before updating. Keep the independent `natural_spline` implementation in place of upstream's GPL spline.h, and preserve WORLD's
+thread-local random state for parallel synthesis.
+
+## Hifisampler license boundary
+
+Keep the Apache-2.0-derived implementation and its adaptations under `Hifisampler/`. Preserve the file-level
+notices for the other upstream sources there and mark changes to Apache-licensed files. See the
+[component license](Hifisampler/LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+As a project rule, keep the other library targets buildable without COuHifisampler. Hifisampler can use original
+MIT-licensed utilities from `Sources/Shared`. Keep code copied or translated from Hifisampler out of that directory,
+`OpenUtau/` and `Vendor/`, even when the same operation would be useful in another target.
+
+Keep Hifisampler-specific Swift tests and their fixtures in `Hifisampler/Tests/`. Both are distributed under Apache-2.0.
+When adding upstream test code or fixtures, record their source and preserve their license and notices.

@@ -1,0 +1,24 @@
+# ou-render-kit
+
+An unofficial Swift package and two WebAssembly modules for parts of [OpenUtau](https://github.com/openutau/OpenUtau)'s singing synthesis pipeline.
+
+## Targets
+
+Each target listed below is available as a SwiftPM library product with a C API.
+
+| Target | OpenUtau feature | Source | Licenses |
+| --- | --- | --- | --- |
+| [CWorldline](OpenUtau/CWorldline/README.md) | Pitch estimation, WORLD analysis and synthesis | Imported C++ with local changes | MIT, WORLD and libpyin notices |
+| [CPhrase](OpenUtau/CPhrase/README.md) | WORLDLINE-R / R1.1 phrase assembly and rendering | C++ port of C# | MIT, plus CWorldline dependencies |
+| [CSeparation](OpenUtau/CSeparation/README.md) | Harmonic separation with hnsep for WORLDLINE-R1.1 and Hifisampler | C++ port of C# | MIT, WORLD notices |
+| [COuWavtool](OpenUtau/COuWavtool/README.md) | CLASSIC wavtools (simple, convergence, coalesce) | C++ port of C# | MIT |
+| [COuHifisampler](Hifisampler/COuHifisampler/README.md) | CLASSIC Hifisampler processing around the vocoder | C++ port of OpenUtau's Hifisampler | Apache-2.0, MIT, ISC, BSD-3-Clause |
+
+For WebAssembly, [worldline.wasm](wasm/worldline.wasm) contains CWorldline, CPhrase and CSeparation.
+[ou-classic.wasm](wasm/ou-classic.wasm) contains COuWavtool and COuHifisampler. Applications supply the neural models and run inference.
+
+## Licenses
+
+Original code outside `Hifisampler/` is [MIT licensed](LICENSE). Project contributions under `Hifisampler/`, including its tests and fixtures, use [Apache-2.0](Hifisampler/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream licenses and the files to include when distributing each build.
+
+For build and test instructions, see [Development](DEVELOPMENT.md).

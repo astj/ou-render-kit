@@ -1,6 +1,7 @@
 # Third-party notices
 
-Original ou-render-kit code, including `Sources/Shared` and the build scripts, is covered by the root [MIT license](LICENSE).
+Original ou-render-kit code outside `Hifisampler/`, including `Sources/Shared` and the build scripts, is covered by the root [MIT license](LICENSE).
+Project contributions under `Hifisampler/`, including the Swift tests and JSON fixtures in `Hifisampler/Tests/`, are distributed under [Apache-2.0](Hifisampler/LICENSE).
 The components below retain their upstream licenses and notices.
 
 Include this notice and the root license when distributing builds. For a build containing
