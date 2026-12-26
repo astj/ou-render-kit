@@ -2,7 +2,6 @@
 
 ## Repository layout and compatibility
 
-This package combines worldline-kit and ou-classic-kit. Both histories were imported with Git subtree.
 Keep mechanical moves in their own commit so changes to the implementation can be reviewed separately.
 
 Preserve the SwiftPM product and module names, public C APIs, and the exports of `ou-render.wasm`.
