@@ -1,5 +1,14 @@
 # Development
 
+## Repository layout and compatibility
+
+This package combines worldline-kit and ou-classic-kit. Both histories were imported with Git subtree.
+Keep mechanical moves in their own commit so changes to the implementation can be reviewed separately.
+
+Preserve the SwiftPM product and module names, public C APIs, and the two wasm binaries and their exports.
+Keep the source list for each wasm build scoped to its components. When moving DSP code, preserve operation
+order, floating-point precision, rounding and random-number behavior.
+
 ## Build and test
 
 Run the native tests with SwiftPM. After a C or C++ change, run both sanitizers separately.
@@ -33,6 +42,10 @@ Coalesce and Hifisampler allow small rounding differences from math library func
 The OpenUtau import and ports are based on `edd6c4a`. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
 before updating. Keep the independent `natural_spline` implementation in place of upstream's GPL spline.h, and preserve WORLD's
 thread-local random state for parallel synthesis.
+
+Keep OpenUtau imports and ports in `OpenUtau/` and vendored dependencies in `Vendor/`, with libgvps inside libpyin.
+Use vendor APIs where possible. Keep `Sources/Shared` independent of the other components and reserve it for
+original MIT-licensed code. Record upstream revisions, local patches and attribution in the third-party notices.
 
 ## Hifisampler license boundary
 
