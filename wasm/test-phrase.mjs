@@ -105,3 +105,73 @@ for (const withHarmonics of [false, true]) {
   kit.free(output)
   kit.PhraseFree(phrase)
 }
+
+/** `PhraseCurves`, 16 bytes: a pointer for each, 0 for what does not change. */
+function setCurves(phrase, { gender, breathiness, tension, voicing }) {
+  const given = [gender, breathiness, tension, voicing], pointers = given.map((values) => (values ? place(Float64Array, values) : 0))
+  const curves = place(Uint32Array, pointers)
+  const result = kit.PhraseSetCurves(phrase, curves, Math.max(0, ...given.map((values) => values?.length ?? 0)))
+  for (const at of [curves, ...pointers]) kit.free(at)
+  return result
+}
+
+/** A phrase of one segment, sung with the curves if there are any. */
+function sing(withHarmonics, curves, gender = note.gender) {
+  writeSource(source, {
+    samples, harmonics: withHarmonics ? harmonics : 0, f0: pitch, averageF0: 220, hopSize: HOP, firstFrame: 0,
+    sampleCount: voice.length, frameCount: f0.length, totalSamples: voice.length, totalFrames: f0.length, peak: 0.31,
+  })
+  writeSegment(segment, { ...note, gender })
+  const phrase = kit.PhraseCreate(HOP, withHarmonics ? 1 : 0)
+  const results = [kit.PhraseFindRange(source, segment, range)]
+  const analysis = kit.malloc(Number(kit.PhraseAnalysisSize(source, range)) * 4)
+  results.push(kit.PhraseAnalyze(source, range, analysis), kit.PhraseAdd(phrase, source, segment, range, analysis))
+  kit.free(analysis)
+  if (curves) results.push(setCurves(phrase, curves))
+  const pitches = place(Float64Array, [220])
+  results.push(kit.PhraseSetPitch(phrase, pitches, 1))
+  kit.free(pitches)
+  const count = kit.PhraseSampleCount(phrase), output = kit.malloc(count * 4)
+  results.push(kit.PhraseSynthesize(phrase, 0.5, 1, 7n, output))
+  const audio = view(Float32Array, output, count).slice()
+  kit.free(output)
+  kit.PhraseFree(phrase)
+  if (results.some((result) => result !== OK)) throw new Error(`a phrase failed: ${results}`)
+  return audio
+}
+const difference = (a, b) => (a.length === b.length ? a.reduce((most, value, i) => Math.max(most, Math.abs(value - b[i])), 0) : Infinity)
+const loudest = (audio) => audio.reduce((most, value) => Math.max(most, Math.abs(value)), 0)
+
+for (const withHarmonics of [false, true]) {
+  const name = withHarmonics ? 'with harmonics' : 'plain'
+  const plain = sing(withHarmonics)
+  check(difference(sing(withHarmonics, { gender: [0], breathiness: [0], tension: [0], voicing: [0] }), plain) === 0, `${name}: curves of 0 change nothing`)
+  check(difference(sing(withHarmonics, {}), plain) === 0, `${name}: nor do none`)
+  // Each on its own, so that none can take the place of another.
+  const higher = sing(withHarmonics, { gender: [0.25] }), expected = sing(withHarmonics, undefined, 0.75)
+  check(difference(higher, expected) < 1e-5 && difference(higher, plain) > 1e-3, `${name}: a gender curve is like the gender of the segment`)
+  check(difference(sing(withHarmonics, { tension: [0.25] }), plain) > 1e-3, `${name}: a tension curve changes the sound`)
+  check(difference(sing(withHarmonics, { breathiness: [0.4] }), plain) > 1e-5, `${name}: a breathiness curve changes the sound`)
+  // The voice stops at frame 30. A pulse reaches half a transform to each side.
+  const whisper = sing(withHarmonics, { voicing: [...Array(30).fill(0), -1] }), from = 30 * HOP - 1500, to = 30 * HOP + 1500
+  check(difference(whisper.slice(0, from), plain.slice(0, from)) === 0 && loudest(whisper.slice(to)) < 0.5 * loudest(plain.slice(to)),
+    `${name}: no voice after frame 30, peak ${loudest(whisper.slice(to))} instead of ${loudest(plain.slice(to))}`)
+}
+const unchanged = kit.PhraseCreate(HOP, 0)
+check(['gender', 'breathiness', 'tension', 'voicing'].every((name) => setCurves(unchanged, { [name]: [0, NaN] }) === FAILED), 'curves that are not numbers')
+check(setCurves(unchanged, { gender: [0.1] }) === OK && setCurves(unchanged, { gender: [0.1] }) === FAILED, 'curves are set once')
+kit.PhraseFree(unchanged)
+
+/** The samples after `PhraseApplyGains`, or undefined if it failed and left them alone. */
+function applyGains(gains, ends) {
+  const audio = place(Float32Array, Array(8).fill(2)), values = place(Float32Array, gains), positions = place(Int32Array, ends)
+  const result = kit.PhraseApplyGains(audio, 8, values, positions, gains.length), changed = [...view(Float32Array, audio, 8)]
+  for (const at of [audio, values, positions]) kit.free(at)
+  if (result === OK) return changed.join(' ')
+  return result === FAILED && changed.every((value) => value === 2) ? undefined : 'changed though it failed'
+}
+check(applyGains([0, 1, 0.5], [4, 6, 7]) === '0 0.5 1 1.5 2 1.5 1 1', 'gains: up in four samples, down in two, and held')
+check(applyGains([0, 1, 3], [8, 100, 2 ** 31 - 1]) === '0 0.25 0.5 0.75 1 1.25 1.5 1.75', 'gains that end after the audio')
+check(applyGains([], []) === '2 2 2 2 2 2 2 2', 'no gains')
+check(applyGains([1, NaN], [4, 8]) === undefined, 'a gain that is not a number')
+check(applyGains([0, 1, 0], [4, 3, 8]) === undefined, 'ends out of order')
