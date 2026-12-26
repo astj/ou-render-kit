@@ -175,3 +175,25 @@ check(applyGains([0, 1, 3], [8, 100, 2 ** 31 - 1]) === '0 0.25 0.5 0.75 1 1.25 1
 check(applyGains([], []) === '2 2 2 2 2 2 2 2', 'no gains')
 check(applyGains([1, NaN], [4, 8]) === undefined, 'a gain that is not a number')
 check(applyGains([0, 1, 0], [4, 3, 8]) === undefined, 'ends out of order')
+
+/** 20 samples from 1 to 20 put into 12 of 9, all places given in samples. Undefined if it failed and left them alone. */
+function applyDirect({ offset = 3.5, cutoff = -10.5, position = 2.5, envelope = [[0, 0], [4, 2], [6.5, 2]] }) {
+  const ms = (count) => (count * 1000) / RATE
+  const audio = place(Float32Array, Array(12).fill(9)), recording = place(Float32Array, Array.from({ length: 20 }, (_, i) => i + 1))
+  // `PhraseEnvelopePoint`, 16 bytes: the time and the gain.
+  const points = place(Float64Array, envelope.flatMap(([x, y]) => [ms(x), y]))
+  const result = kit.PhraseApplyDirect(audio, 12, recording, 20, ms(offset), ms(cutoff), ms(position), points, envelope.length)
+  const changed = [...view(Float32Array, audio, 12)]
+  for (const at of [audio, recording, points]) kit.free(at)
+  if (result === OK) return changed
+  return changed.every((value) => value === 9) ? result : 'changed though it failed'
+}
+const isClose = (actual, expected) => Array.isArray(actual) && actual.every((value, i) => Math.abs(value - expected[i]) < 1e-5)
+// Sample 4 of the recording comes first: 4 * 0, 5 * 0.5, 6 * 1, 7 * 1.5, and then twice the samples until the envelope ends.
+check(isClose(applyDirect({}), [9, 9, 0, 2.5, 6, 10.5, 16, 18, 20, 9, 9, 9]), 'direct: with its envelope, in the place of what was there')
+check(isClose(applyDirect({ cutoff: -3.5 }), [9, 9, 0, 2.5, 6, 9, 9, 9, 9, 9, 9, 9]), 'direct: up to a cutoff from the offset')
+check(isClose(applyDirect({ cutoff: 14.5 }), [9, 9, 0, 2.5, 6, 9, 9, 9, 9, 9, 9, 9]), 'direct: up to a cutoff from the end')
+check(isClose(applyDirect({ position: -2.5 }), [6, 10.5, 16, 18, 20, 9, 9, 9, 9, 9, 9, 9]), 'direct: from before the audio')
+check(applyDirect({ cutoff: 17.5 }) === EMPTY, 'direct: nothing left of the recording')
+check(['offset', 'cutoff', 'position'].every((name) => applyDirect({ [name]: NaN }) === FAILED), 'direct: places that are not numbers')
+check([[[NaN, 1]], [[0, NaN]], [[4, 1], [3, 1]], []].every((envelope) => applyDirect({ envelope }) === FAILED), 'direct: envelopes that make no sense')
