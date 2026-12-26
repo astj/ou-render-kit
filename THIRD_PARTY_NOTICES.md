@@ -47,7 +47,11 @@ SOFTWARE.
 
 - `Sources/CWorld`
 
-Local change: the state of `randn()` is `thread_local`, so that phrases can be rendered in parallel.
+Local changes:
+
+- The state of `randn()` is `thread_local`, so that phrases can be rendered in parallel.
+- `GetNoiseSpectrum()` in `synthesis.cpp` never writes more than `fft_size` values. The sound is the same where it did not
+  before.
 
 ```
 /* ----------------------------------------------------------------- */

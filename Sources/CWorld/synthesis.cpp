@@ -18,6 +18,8 @@ namespace {
 
 static void GetNoiseSpectrum(int noise_size, int fft_size,
     const ForwardRealFFT *forward_real_fft) {
+  // Pulses of a very low pitch can be further apart than that.
+  noise_size = MyMinInt(noise_size, fft_size);
   double average = 0.0;
   for (int i = 0; i < noise_size; ++i) {
     forward_real_fft->waveform[i] = randn();
