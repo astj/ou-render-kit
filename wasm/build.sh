@@ -42,4 +42,5 @@ for folder in "${classic[@]}"; do
 done
 $zig c++ --target=wasm32-wasi -O3 -mexec-model=reactor -s "$objects"/*.o -o wasm/ou-render.wasm "${exports[@]/#/-Wl,--export=}"
 chmod 644 wasm/ou-render.wasm
+node wasm/build-licenses.mjs
 ls -l wasm/ou-render.wasm

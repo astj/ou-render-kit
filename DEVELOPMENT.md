@@ -31,6 +31,9 @@ node wasm/test.mjs
 ```
 
 With Zig installed via `pip install ziglang==0.17.1`, use `ZIG="python3 -m ziglang" wasm/build.sh`.
+`wasm/build.sh` also writes `wasm/ou-render.LICENSES.txt`. After a change to the notices or licenses alone, run
+`node wasm/build-licenses.mjs` and commit the result. Do not edit the file by hand.
+
 To compare synthesis against OpenUtau's bundled worldline.wasm, run `node wasm/compare.mjs /path/to/OpenUtau`.
 
 The CLASSIC tests use synthetic audio. Native and wasm outputs should match for simple and convergence.
