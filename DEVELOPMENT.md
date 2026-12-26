@@ -19,7 +19,7 @@ swift test --sanitize address
 swift test --sanitize thread
 ```
 
-On Linux, use `ASAN_OPTIONS=detect_leaks=0 swift test --sanitize address` if XCTest itself reports leaks.
+On Linux, XCTest itself leaks. Use `swift test --sanitize address --disable-xctest` there; the tests do not need XCTest.
 
 Rebuild `wasm/ou-render.wasm` with Zig 0.17.1 and commit it with the source change. Run the commands below from the repository root.
 
@@ -39,9 +39,13 @@ To compare synthesis against OpenUtau's bundled worldline.wasm, run `node wasm/c
 The CLASSIC tests use synthetic audio. Native and wasm outputs should match for simple and convergence.
 Coalesce and Hifisampler allow small rounding differences from math library functions.
 
+[CI](.github/workflows/ci.yml) runs all of the above on Linux for pull requests and `main`, and builds the package with the
+oldest supported Swift version. It fails if the files in `wasm/` do not match a fresh build. Nothing is built for Apple
+platforms there, so run `swift test` on a Mac as well.
+
 ## Updating upstream code
 
-The OpenUtau import and ports are based on `edd6c4a`. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
+The OpenUtau import and ports are based on `edd6c4a`, which the CI workflow names too. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
 before updating. Keep the independent `natural_spline` implementation in place of upstream's GPL spline.h, and preserve WORLD's
 thread-local random state for parallel synthesis.
 

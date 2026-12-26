@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  swift:
+    name: swift test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plain
+          # XCTest leaks on Linux. All tests use Swift Testing, so leaks can still be looked for without it.
+          - name: address sanitizer
+            options: --sanitize address --disable-xctest
+          - name: thread sanitizer
+            options: --sanitize thread
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test ${{ matrix.options }}
+
+  swift-minimum:
+    name: swift build (oldest supported version)
+    runs-on: ubuntu-24.04
+    # The swift-tools-version of Package.swift.
+    container: swift:6.0-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift build
+
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Zig
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.17.1
+      - name: Build
+        run: ZIG="$RUNNER_TEMP/zig/bin/python -m ziglang" wasm/build.sh
+      - run: node wasm/test-phrase.mjs
+      - run: node wasm/test-separation.mjs
+      - run: node wasm/test.mjs
+      - name: Get the worldline.wasm of OpenUtau
+        uses: actions/checkout@v7
+        with:
+          repository: openutau/OpenUtau
+          # The commit in THIRD_PARTY_NOTICES.md.
+          ref: edd6c4aa43b6810228d7ef8b420c3de1c81fa0f1
+          path: upstream
+          sparse-checkout: runtimes/wasm
+      - run: node wasm/compare.mjs upstream
+      - name: Check that the committed files are up to date
+        run: |
+          git diff --stat --exit-code -- wasm || {
+            echo '::error::Files in wasm/ do not match the sources. Run wasm/build.sh with Zig 0.17.1 and commit the result.'
+            exit 1
+          }
