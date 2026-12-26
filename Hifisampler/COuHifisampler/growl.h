@@ -1,6 +1,5 @@
 // Ported from OpenUtau's Classic/Hifisampler/HifiGrowl.cs and HifiDsp.cs, which are ported from hifisampler's
-// util/growl.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0; see LICENSE in this
-// folder.
+// util/growl.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0 (see ../LICENSE).
 // Modified: translated from Python to C# for OpenUtau, and from C# to C++. Keeps the curve from 0 to 100.
 #pragma once
 

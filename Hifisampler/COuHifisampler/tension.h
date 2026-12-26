@@ -1,5 +1,5 @@
 // Ported from OpenUtau's Classic/Hifisampler/HifiRdTension.cs and HifiDsp.cs, which are in the place of what hifisampler
-// (https://github.com/openhachimi/hifisampler) does, licensed under the Apache License 2.0; see LICENSE in this folder.
+// (https://github.com/openhachimi/hifisampler) does, licensed under the Apache License 2.0 (see ../LICENSE).
 // Modified: translated from C# to Swift for autau, and from Swift to C++. Reads the level of a harmonic no
 // further than one bin from the loudest one. Can work on a part of a recording.
 #pragma once

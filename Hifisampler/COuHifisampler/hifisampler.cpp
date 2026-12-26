@@ -1,6 +1,5 @@
 // Ported from OpenUtau's Classic/Hifisampler/HifiSampler.cs and HifiFeatures.cs, which is ported from hifisampler's
-// backend/resampler.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0; see LICENSE in
-// this folder.
+// backend/resampler.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0 (see ../LICENSE).
 // Modified: translated from Python to C# for OpenUtau, from C# to Swift for autau, and from Swift to C++. Adds
 // values for the whole note to the curves, analyzes only what a note needs, can read a part of a recording, and splits long
 // notes for the vocoder, which someone else runs.

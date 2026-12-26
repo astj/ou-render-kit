@@ -1,6 +1,5 @@
 // Ported from OpenUtau's Classic/Hifisampler/HifiSampler.cs, which is ported from hifisampler's
-// backend/resampler.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0; see LICENSE in
-// this folder.
+// backend/resampler.py (https://github.com/openhachimi/hifisampler), licensed under the Apache License 2.0 (see ../LICENSE).
 // Modified: translated from Python to C# for OpenUtau, from C# to Swift for autau, and from Swift to C++. Without the loop
 // mode.
 #pragma once
