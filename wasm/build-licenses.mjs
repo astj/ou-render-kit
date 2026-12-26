@@ -27,6 +27,9 @@ const components = notices.slice(notices.search(/^## /m))
 const origin = notices.match(/^Except for the Zig runtime, [^]*?(?=\n\n)/m)
 if (!origin || !components.startsWith('## OpenUtau\n')) throw new Error('THIRD_PARTY_NOTICES.md is not laid out as expected')
 
+const zig = read('wasm/requirements.txt').match(/^ziglang==(\d+\.\d+\.\d+)/m)[1]
+if (!components.includes(`shipped with Zig ${zig},`)) throw new Error(`THIRD_PARTY_NOTICES.md does not name Zig ${zig}`)
+
 const parts = [
     heading('Licenses of ou-render.wasm', '='),
     `These are the notices for the software in ou-render.wasm, from ou-render-kit:

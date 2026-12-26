@@ -1,9 +1,14 @@
 #!/bin/bash
-# Builds wasm/ou-render.wasm with Zig 0.17.1, for example from `pip install ziglang==0.17.1`:
-#   ZIG="python3 -m ziglang" wasm/build.sh
+# Builds wasm/ou-render.wasm with the version of Zig in wasm/requirements.txt. See DEVELOPMENT.md for how to install it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 zig=${ZIG:-zig}
+expected=$(sed -nE 's/^ziglang==([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' wasm/requirements.txt)
+actual=$($zig version)
+if [[ $actual != "$expected" ]]; then
+    echo "Zig $expected is needed, but this is $actual" >&2
+    exit 1
+fi
 objects=$(mktemp -d)
 trap 'rm -rf "$objects"' EXIT
 
