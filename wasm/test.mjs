@@ -122,6 +122,8 @@ function writeHifisamplerNote(item, { tone, bends, bendInterval }) {
   integer(128, recording.levelF0.length)
   integer(136, item.seed ?? 0)
   integer(140, item.longestPiece ?? 0)
+  view.setInt16(28, item.loop ?? 0, true)
+  view.setInt16(30, item.amplitudeModulation ?? 0, true)
   return note
 }
 

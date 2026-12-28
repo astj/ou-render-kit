@@ -8,7 +8,8 @@ pc-nsf-hifigan on each piece's mel spectrogram and F0. Return each waveform with
 Call `OuHifisamplerFinish` and read the note from `OuHifisamplerSamples` before freeing the sampler.
 
 Long notes can be split for inference, and the input may be a slice of the recording. Note-level gender, tension,
-breathiness and voicing add to their curves. The port omits the `e` and `A` flags, limits tension's harmonic
-amplitude interpolation to within one bin of the loudest bin, and produces repeatable noise for a given seed.
+breathiness and voicing add to their curves. `loop` and `amplitudeModulation` are the `e` and `A` flags. Unlike OpenUtau's,
+the port limits tension's harmonic amplitude interpolation to within one bin of the loudest bin, and produces repeatable noise
+for a given seed.
 
 See the [C header](include/ou_hifisampler.h) for note fields and vocoder dimensions, or the [wasm example](../../wasm/test.mjs).

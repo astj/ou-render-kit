@@ -301,8 +301,7 @@ OpenUtau's Hifisampler is a port of it, and `Hifisampler/COuHifisampler` is a po
 [Apache License 2.0](Hifisampler/LICENSE).
 
 Changes: it was translated from Python to C# for OpenUtau, and from there to C++. It leaves the neural networks to the
-caller, can work on a part of a recording, splits long notes, and leaves out the loop mode. The files that come from it
-say what was changed in each.
+caller, can work on a part of a recording, and splits long notes. The files that come from it say what was changed in each.
 
 The neural network models used by Hifisampler are distributed separately.
 

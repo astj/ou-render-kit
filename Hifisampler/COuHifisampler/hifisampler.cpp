@@ -6,6 +6,7 @@
 #include "ou_hifisampler.h"
 
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -143,6 +144,26 @@ double levelingGain(double peak, double filePeak, double voicedRatio, int32_t am
     return peak == 0 ? 1 : std::pow(0.5 / peak, static_cast<double>(amount) * 0.01);
 }
 
+/// What to multiply each frame of the vocoder by for the `A` flag.
+std::vector<double> modulationGains(const std::vector<double> &tones, double hop, int32_t amount) {
+    const auto last = static_cast<int64_t>(tones.size()) - 1;
+    std::vector<double> gains(tones.size());
+    for (int64_t i = 0; i <= last; i++) {
+        const int64_t before = std::max<int64_t>(0, i - 1), after = std::min(last, i + 1);
+        // In semitones per second.
+        const double slope = (tones[after] - tones[before]) / (static_cast<double>(after - before) * hop);
+        // No bend that can be sung gets near the limit, which keeps the gain finite.
+        gains[i] = std::pow(5.0, clamp(1e-4 * static_cast<double>(amount) * slope, -16.0, 16.0));
+    }
+    return gains;
+}
+
+/// A sample that is finite, for one that is a number.
+float limited(double sample) {
+    constexpr double limit = std::numeric_limits<float>::max();
+    return static_cast<float>(clamp(sample, -limit, limit));
+}
+
 }  // namespace
 
 struct OuHifisampler {
@@ -160,6 +181,9 @@ struct OuHifisampler {
     std::vector<float> growl;
     /// In samples.
     double growlStep = 0;
+    /// A gain for each frame of the vocoder; empty for none. Where the note starts in it, and how far it goes with a sample.
+    std::vector<double> modulation;
+    double modulationStart = 0, modulationStep = 0;
 
     OuHifisamplerStatus prepare(const OuHifisamplerNote &note);
 
@@ -249,7 +273,12 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
 
     // Only the frames of the recording that the note uses.
     const std::vector<double> &times = timing.times;
-    const int64_t first = timing.interval(times.front()).index, last = timing.interval(times.back()).index + 1;
+    int64_t first = sourceFrames, last = 0;
+    for (const double time : times) {
+        const NoteTiming::Interval interval = timing.interval(time);
+        first = std::min({first, interval.before, interval.after});
+        last = std::max({last, interval.before, interval.after});
+    }
     const Setting gender = resolve(centered(note, note.genderCurve, note.gender), note.curveCount);
     std::vector<double> genderFrames;
     if (gender.varies()) genderFrames = timing.sourceValues(gender.points, 0, note.bendInterval / 1000);
@@ -259,9 +288,9 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
     mel.reserve(times.size() * kBands);
     for (const double time : times) {
         const NoteTiming::Interval interval = timing.interval(time);
-        const float *row = source.data() + (interval.index - first) * kBands;
+        const float *before = source.data() + (interval.before - first) * kBands, *after = source.data() + (interval.after - first) * kBands;
         for (int64_t band = 0; band < kBands; band++) {
-            const double low = row[band], high = row[band + kBands];
+            const double low = before[band], high = after[band];
             mel.push_back(static_cast<float>((high - low) * interval.fraction + low));
         }
     }
@@ -276,8 +305,10 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
     }
 
     const NotePitch pitch(note, timing.newStart);
+    std::vector<double> tones(times.size());
+    for (size_t i = 0; i < tones.size(); i++) tones[i] = pitch.at(static_cast<double>(i) * hop);
     std::vector<float> f0(times.size());
-    for (size_t i = 0; i < f0.size(); i++) f0[i] = static_cast<float>(NotePitch::frequency(pitch.at(static_cast<double>(i) * hop)));
+    for (size_t i = 0; i < f0.size(); i++) f0[i] = static_cast<float>(NotePitch::frequency(tones[i]));
     pieces = split(f0, note.longestPiece <= 0 ? INT64_MAX : std::max(note.longestPiece, kShortestPiece));
     isDone.assign(pieces.size(), false);
 
@@ -286,6 +317,11 @@ OuHifisamplerStatus OuHifisampler::prepare(const OuHifisamplerNote &note) {
     begin = clamp<int64_t>(toInteger(timing.newStart * kSampleRate), 0, count);
     end = clamp<int64_t>(toInteger(timing.newEnd * kSampleRate), begin, count);
     kept = std::min(end - begin, toInteger(timing.length * kSampleRate));
+    if (note.amplitudeModulation != 0 && tones.size() > 1 && end > begin) {
+        modulation = modulationGains(tones, hop, clamp<int32_t>(note.amplitudeModulation, -100, 100));
+        modulationStart = timing.newStart / hop;
+        modulationStep = (timing.newEnd - timing.newStart) / static_cast<double>(end - begin) / hop;
+    }
     filePeak = peak;
     volume = note.volume;
     normalize = clamp(note.normalize, 0, 100);
@@ -310,7 +346,9 @@ void OuHifisamplerNoteInit(OuHifisamplerNote *note) {
 
 #if defined(__wasm32__)
 // The header tells these to whoever writes them from JavaScript.
-static_assert(sizeof(OuHifisamplerNote) == 168 && offsetof(OuHifisamplerNote, offset) == 32 && offsetof(OuHifisamplerNote, velocity) == 64 &&
+static_assert(sizeof(OuHifisamplerNote) == 168 && offsetof(OuHifisamplerNote, loop) == 28 &&
+              offsetof(OuHifisamplerNote, amplitudeModulation) == 30 && offsetof(OuHifisamplerNote, offset) == 32 &&
+              offsetof(OuHifisamplerNote, velocity) == 64 &&
               offsetof(OuHifisamplerNote, bends) == 96 && offsetof(OuHifisamplerNote, tensionF0) == 112 && offsetof(OuHifisamplerNote, seed) == 136 &&
               offsetof(OuHifisamplerNote, genderCurve) == 144 && offsetof(OuHifisamplerNote, tensionCurve) == 148 &&
               offsetof(OuHifisamplerNote, breathinessCurve) == 152 && offsetof(OuHifisamplerNote, voicingCurve) == 156 &&
@@ -380,7 +418,12 @@ int32_t OuHifisamplerFinish(OuHifisampler *sampler) {
         return -1;
     }
     for (int64_t i = 0; i < count; i++) {
-        audio[i] = static_cast<float>(static_cast<double>(audio[sampler->begin + i]) / static_cast<double>(sampler->scale));
+        float sample = audio[sampler->begin + i];
+        if (!sampler->modulation.empty()) {
+            const double position = sampler->modulationStart + static_cast<double>(i) * sampler->modulationStep;
+            sample = limited(static_cast<double>(sample) * interpolated(sampler->modulation, position));
+        }
+        audio[i] = limited(static_cast<double>(sample) / static_cast<double>(sampler->scale));
     }
     if (growls) applyGrowl(audio.data(), sampler->growl, sampler->growlStep, band, drift);
     if (sampler->normalize != 0) {

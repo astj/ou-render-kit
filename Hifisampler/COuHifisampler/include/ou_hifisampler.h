@@ -61,6 +61,12 @@ typedef struct OuHifisamplerNote {
     /// out as the whole does only with this. [24]
     float changedPeak;
 
+    /// The `e` flag: anything but 0 repeats the vowel forwards and backwards, rather than stretching it. [28]
+    int16_t loop;
+    /// The `A` flag, from -100 to 100, with 0 for no change: gets louder while the pitch rises and quieter while it falls, or
+    /// the other way around below 0. For vibrato. [30]
+    int16_t amplitudeModulation;
+
     /// From the oto entry, in milliseconds from the start of the recording. The cutoff counts from the offset when it is
     /// negative, and from the end of the recording otherwise. [32, 40, 48]
     double offset;

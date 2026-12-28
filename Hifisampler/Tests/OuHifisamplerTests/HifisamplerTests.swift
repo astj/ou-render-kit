@@ -33,12 +33,13 @@ private struct Fixtures: Decodable {
     private static func audio(_ data: Data) -> [Float] { data.array(of: Int16.self).map { Float($0) / 32768 } }
 }
 
-/// Notes with curves, with the values of OpenUtau's Hifisampler for the recording of `Fixtures`. `wasm/test.mjs` reads it too.
+/// Notes with curves, the loop or amplitude modulation, with the values of OpenUtau's Hifisampler for the recording of `Fixtures`. `wasm/test.mjs` reads it too.
 private struct CurveFixtures: Decodable {
     struct Note: Decodable {
         var offset, consonant, cutoff, duration, bendInterval: Double
         var velocity, volume, normalize, tone: Int32
         var bends: [Int32]
+        var loop, amplitudeModulation: Int16?
         var gender, tension, breathiness, voicing, growl: [Float]?
         var f0, mel, audio: Data
         var count: Int
@@ -208,6 +209,7 @@ struct HifisamplerTests {
         (input.note.velocity, input.note.volume, input.note.normalize) = (expected.velocity, expected.volume, expected.normalize)
         (input.note.tone, input.note.bendInterval, input.bends) = (expected.tone, expected.bendInterval, expected.bends)
         (input.note.seed, input.note.longestPiece) = (0, 0)
+        (input.note.loop, input.note.amplitudeModulation) = (expected.loop ?? 0, expected.amplitudeModulation ?? 0)
         input.curves = Curves(gender: expected.gender, tension: expected.tension, breathiness: expected.breathiness,
                               voicing: expected.voicing, growl: expected.growl)
         var status: Int32 = 0
@@ -230,6 +232,55 @@ struct HifisamplerTests {
         // What is not in the part counts for the volume.
         input.note.peak = 0.9
         #expect(try #require(Output(input)).mel != whole.mel)
+    }
+
+    /// The vowel is there forwards and backwards, and nothing from beyond the cutoff is.
+    @Test func loop() throws {
+        var input = Self.plain()
+        (input.note.offset, input.note.consonant, input.note.cutoff, input.note.duration) = (150, 20, -80, 900)
+        input.curves.breathiness = Self.curve { Float($0 % 70) - 30 }
+        input.note.peak = input.samples.lazy.map(abs).max()!
+        input.note.changedPeak = 0.9
+        let stretched = try #require(Output(input))
+        input.note.loop = 1
+        let whole = try #require(Output(input))
+        #expect(whole.f0 == stretched.f0 && whole.mel != stretched.mel)
+        input.crop(to: 2100..<14700)
+        let part = try #require(Output(input))
+        #expect(part.mel == whole.mel && part.f0 == whole.f0 && part.audio == whole.audio)
+    }
+
+    @Test func nothingToLoop() throws {
+        // Less than a frame of 2.9 ms.
+        var input = Self.plain(), status: Int32 = 0
+        (input.note.offset, input.note.consonant, input.note.cutoff) = (100, 50, -50.5)
+        #expect(Output(input) != nil)
+        input.note.loop = 1
+        #expect(input.create(&status) == nil)
+        #expect(status == Int32(OU_HIFISAMPLER_CONSONANT_EXCEEDS_CUTOFF.rawValue))
+        // The consonant ends before the recording starts.
+        (input.note.offset, input.note.consonant, input.note.cutoff) = (-100, 50, -300)
+        #expect(Output(input) != nil)
+    }
+
+    @Test func amplitudeModulation() throws {
+        func output(_ amount: Int16, cents: (Int) -> Int32) throws -> Output {
+            var input = Self.plain()
+            input.note.normalize = 0
+            input.note.amplitudeModulation = amount
+            input.bends = (0..<200).map(cents)
+            return try #require(Output(input))
+        }
+        // 20 semitones per second.
+        let rising = { Int32($0 * 10) }
+        let plain = try output(0, cents: rising), louder = try output(50, cents: rising), quieter = try output(-50, cents: rising)
+        #expect(louder.mel == plain.mel && louder.f0 == plain.f0)
+        let gain = powf(5, 1e-4 * 50 * Float(1000 / Fixtures.all.bendInterval / 10))
+        // The pitch does not rise before the note, which the first two frames still notice.
+        #expect(difference(Array(louder.audio.dropFirst(1024)), plain.audio.dropFirst(1024).map { $0 * gain }) < 1e-4)
+        #expect(difference(Array(quieter.audio.dropFirst(1024)), plain.audio.dropFirst(1024).map { $0 / gain }) < 1e-4)
+        #expect(try output(100, cents: rising).audio == output(.max, cents: rising).audio)
+        #expect(try output(100, cents: { _ in 0 }).audio == output(0, cents: { _ in 0 }).audio)
     }
 
     /// An estimate of the peak after the changes may be too low, but not too high without being heard.
@@ -431,7 +482,8 @@ struct HifisamplerTests {
             var input = Input(Fixtures.all.notes[i % 6])
             input.samples = Array(input.samples.prefix([17000, 0, 1, 255, 256, 1000, 17000, 17000][i % 8]))
             input.harmonic = Array(input.harmonic!.prefix(input.samples.count))
-            input.bends = .init(repeating: integer(3), count: [0, 1, 2, 3, 100][i % 5])
+            input.bends = (0..<[0, 1, 2, 3, 100][i % 5]).map { _ in integer(3) }
+            (input.note.loop, input.note.amplitudeModulation) = (.random(in: 0...1), [0, 0, 1, 100, .min, .max].randomElement()!)
             (input.note.offset, input.note.consonant, input.note.cutoff) = (number(100), number(50), number(-200))
             (input.note.duration, input.note.bendInterval) = (number(300), number(5))
             (input.note.velocity, input.note.volume, input.note.normalize) = (integer(100), integer(100), integer(86))
