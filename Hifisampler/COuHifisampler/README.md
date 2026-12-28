@@ -1,6 +1,6 @@
 # COuHifisampler
 
-Renders a CLASSIC note around an external neural vocoder. This C++ code ports OpenUtau’s C# Hifisampler, itself a port of openhachimi/hifisampler (Apache-2.0). The mel processing also draws on SingingVocoders and librosa, and the glottal model on ciglet. See the [component notices](../../THIRD_PARTY_NOTICES.md) for attribution.
+Renders a CLASSIC note around an external neural vocoder. This C++ code ports OpenUtau’s C# Hifisampler, itself a port of openhachimi/hifisampler (Apache-2.0). The mel processing also draws on SingingVocoders and librosa, and tension uses the glottal model of [COuGlottal](../../OpenUtau/COuGlottal/README.md), which draws on ciglet. See the [component notices](../../THIRD_PARTY_NOTICES.md) for attribution.
 
 Initialize a note with `OuHifisamplerNoteInit`. If `OuHifisamplerNeedsHarmonic` requests a harmonic signal,
 supply one using hnsep (see [CSeparation](../../OpenUtau/CSeparation/README.md)). Call `OuHifisamplerCreate`, then run

@@ -13,7 +13,7 @@ objects=$(mktemp -d)
 trap 'rm -rf "$objects"' EXIT
 
 flags="--target=wasm32-wasi -O3 -DNDEBUG -DFP_TYPE=double"
-folders=(Vendor/WORLD Vendor/libpyin OpenUtau/CWorldline OpenUtau/CSeparation OpenUtau/CPhrase)
+folders=(Vendor/WORLD Vendor/libpyin OpenUtau/CWorldline OpenUtau/COuGlottal OpenUtau/CSeparation OpenUtau/CPhrase)
 for folder in "${folders[@]}"; do flags+=" -I$folder/include -I$folder"; done
 flags+=" -ISources/Shared"
 export zig objects flags
@@ -31,7 +31,7 @@ classic=(OpenUtau/COuWavtool Hifisampler/COuHifisampler)
 for folder in "${classic[@]}"; do
     for src in "$folder"/*.cpp; do
         $zig c++ --target=wasm32-wasi -std=c++17 -O3 -DNDEBUG -fno-exceptions -fno-rtti \
-            -ISources/Shared -I"$folder/include" -c "$src" -o "$objects/${src//\//_}.o"
+            -ISources/Shared -IOpenUtau/COuGlottal/include -I"$folder/include" -c "$src" -o "$objects/${src//\//_}.o"
     done
 done
 

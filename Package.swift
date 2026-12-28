@@ -12,7 +12,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "COuWavtool", path: "OpenUtau/COuWavtool", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
-        .target(name: "COuHifisampler", path: "Hifisampler/COuHifisampler", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
+        .target(name: "COuGlottal", path: "OpenUtau/COuGlottal", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
+        .target(name: "COuHifisampler", dependencies: ["COuGlottal"], path: "Hifisampler/COuHifisampler", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
         .target(
             name: "CWorld",
             path: "Vendor/WORLD",

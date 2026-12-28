@@ -1,6 +1,6 @@
 // Ported from OpenUtau (MIT, Copyright (c) 2014 StAkira): Analysis/GlottalRd.cs and Analysis/LfModel.cs. The latter is
-// ported from ciglet (BSD-3-Clause, Copyright (c) 2016-2019, Kanru Hua); see glottal.h.
-#include "glottal.h"
+// ported from ciglet (BSD-3-Clause, Copyright (c) 2016-2019, Kanru Hua); see ou_glottal.h.
+#include "ou_glottal.h"
 
 #include <array>
 

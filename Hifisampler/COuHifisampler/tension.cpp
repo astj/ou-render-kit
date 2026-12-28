@@ -7,7 +7,7 @@
 #include <optional>
 
 #include "fourier.h"
-#include "glottal.h"
+#include "ou_glottal.h"
 #include "mel.h"
 #include "numbers.h"
 

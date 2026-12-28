@@ -29,6 +29,7 @@ Distribute the bundled `wasm/ou-render.wasm` with [ou-render.LICENSES.txt](wasm/
 - `OpenUtau/CPhrase` is a C++ port of the phrase synthesis in `OpenUtau.Core/Render/Worldline.cs`, and of
   `ApplyDynamics` in `OpenUtau.Core/Render/Renderers.cs`, `AddDirects` in `OpenUtau.Core/Classic/WorldlineRenderer.cs` and
   `ApplyEnvelope` in `OpenUtau.Core/Classic/ResamplerItem.cs`.
+- `OpenUtau/COuGlottal` is a C++ port of `GlottalRd.cs` and `LfModel.cs` in `OpenUtau.Core/Analysis`.
 - `OpenUtau/COuWavtool` ports the wavtools of OpenUtau's CLASSIC renderer.
 - `Hifisampler/COuHifisampler` ports its Hifisampler resampler.
 
@@ -362,8 +363,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 <https://github.com/Sleepwalking/ciglet>
 
-The model of the glottal source in `Hifisampler/COuHifisampler/glottal.cpp` is ported from it, by way of
-OpenUtau, and translated to C++.
+The model of the glottal source in `OpenUtau/COuGlottal` is ported from it, by way of OpenUtau, and
+translated to C++.
 
 ```
 Copyright (c) 2016-2019, Kanru Hua
