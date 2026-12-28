@@ -197,3 +197,19 @@ check(isClose(applyDirect({ position: -2.5 }), [6, 10.5, 16, 18, 20, 9, 9, 9, 9,
 check(applyDirect({ cutoff: 17.5 }) === EMPTY, 'direct: nothing left of the recording')
 check(['offset', 'cutoff', 'position'].every((name) => applyDirect({ [name]: NaN }) === FAILED), 'direct: places that are not numbers')
 check([[[NaN, 1]], [[0, NaN]], [[4, 1], [3, 1]], []].every((envelope) => applyDirect({ envelope }) === FAILED), 'direct: envelopes that make no sense')
+
+/** Two renderings blended, or the result if it failed. */
+function blend(a, b, ratios) {
+  const [first, second, amounts] = [a, b, ratios].map((values) => place(Float32Array, values)), length = Math.max(a.length, b.length)
+  const output = kit.malloc(length * 4), result = kit.PhraseBlend(first, a.length, second, b.length, amounts, ratios.length, output)
+  const audio = view(Float32Array, output, length).slice()
+  for (const at of [first, second, amounts, output]) kit.free(at)
+  return result === OK ? audio : result
+}
+const tone = (length, level) => Float32Array.from({ length }, (_, i) => level * Math.sin((2 * Math.PI * 440 * i) / RATE))
+const quiet = tone(8192, 0.1), loud = tone(8192, 0.4), middle = blend(quiet, loud, [0.5])
+check(difference(blend(quiet, loud, [0]), quiet) === 0 && difference(blend(quiet, loud, [1]), loud) === 0, 'blend: each as it is')
+// Halfway in decibels, and 5/6 of that.
+check(difference(middle.slice(2048, 6144), tone(8192, 0.2 * (5 / 6)).slice(2048, 6144)) < 2e-3, `blend: between the two, peak ${loudest(middle)}`)
+check(blend(tone(100, 0.1), tone(1800, 0.1), [0.5]).every(Number.isFinite), 'blend: shorter than a frame')
+check(blend(quiet, loud, [NaN]) === FAILED && blend(quiet, [0, Infinity], [0.5]) === FAILED, 'blend: values that are not numbers')

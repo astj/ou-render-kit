@@ -479,6 +479,91 @@ struct PhraseTests {
         for tension in [-1e9, 0.5001, 1e9] { #expect(synthesize(phrase, tension: tension).allSatisfy { $0.isFinite }) }
     }
 
+    private func blend(_ a: [Float], _ b: [Float], _ ratios: [Float]) -> [Float]? {
+        var output = [Float](repeating: .nan, count: max(a.count, b.count))
+        let result = PhraseBlend(a, Int32(a.count), b, Int32(b.count), ratios, Int32(ratios.count), &output)
+        if result != kPhraseOk { #expect(result == kPhraseFailed && output.allSatisfy { $0.isNaN }, "left alone") }
+        return result == kPhraseOk ? output : nil
+    }
+
+    /// The numbers are from `CrossSynthDSP.StftBlend` of OpenUtau 0fe7964.
+    @Test func blending() throws {
+        let a = Self.voice(count: 11025, brightness: 0), b = Self.voice(count: 12000, brightness: 4)
+        #expect(areLevels(try #require(blend(a, b, [0.5])), [
+            (0.099771, 0.003991), (0.124355, 0.004985), (0.123194, 0.005217), (0.125976, 0.005548),
+            (0.124941, 0.005888), (0.127755, 0.006405), (0.128251, 0.006970), (0.079877, 0.005196),
+        ], size: 1500))
+        #expect(areLevels(try #require(blend(a, b, (0..<20).map { Float($0) / 19 })), [
+            (0.140366, 0.006465), (0.125419, 0.004823), (0.122516, 0.004960), (0.125634, 0.005422),
+            (0.125810, 0.006322), (0.131525, 0.008535), (0.139841, 0.014018), (0.096251, 0.014922),
+        ], size: 1500))
+        let late = try #require(blend(a, b, [Float](repeating: 0, count: 12) + [0.25]))
+        #expect(areLevels(late, [
+            (0.145974, 0.006651), (0.148086, 0.005637), (0.146073, 0.005625), (0.148190, 0.005659),
+            (0.137574, 0.005427), (0.125216, 0.005323), (0.124576, 0.005417), (0.076733, 0.004079),
+        ], size: 1500))
+        #expect(zip(late, a).dropFirst(10).prefix(6000).allSatisfy { abs($0 - $1) < 1e-6 }, "as it is where the ratio is 0")
+    }
+
+    @Test func blendingNothing() {
+        let a = Self.voice(count: 5000, brightness: 0), b = Self.voice(count: 4000, brightness: 4)
+        let padded = b + [Float](repeating: 0, count: 1000)
+        #expect(blend(a, b, []) == a && blend(a, b, [0]) == a && blend(a, b, [0.009, -7]) == a)
+        #expect(blend(a, b, [1]) == padded && blend(a, b, [0.991, 7]) == padded && blend(b, a, [0]) == padded)
+        #expect(blend([], [], [0.5]) == [])
+        #expect(blend(a, [], [0.5])?.allSatisfy { $0.isFinite } == true)
+        #expect(blend([], a, [0.5])?.allSatisfy { $0 == 0 } == true, "there are no phases")
+        #expect(PhraseBlend(nil, 0, nil, 0, nil, 0, nil) == kPhraseOk)
+    }
+
+    @Test(arguments: [1, 2, 100, 1536, 1537, 2047, 2048, 2049, 2559, 2560, 3000]) func blendingLittle(count: Int) throws {
+        let voice = Self.voice(count: 3000, brightness: 0), a = Array(voice.prefix(count))
+        for other in [1, count, 3000] {
+            for (first, second) in [(a, Array(voice.prefix(other))), (Array(voice.prefix(other)), a)] {
+                #expect(blend(first, second, [0.5])?.allSatisfy { $0.isFinite && abs($0) < 1 } == true)
+            }
+        }
+        // With itself, it only gets quieter.
+        let same = try #require(blend(a, a, [0.5]))
+        #expect(count < 1000 || peak(same) > 0.5 * peak(a))
+    }
+
+    @Test func blendingInPlace() throws {
+        let a = Self.voice(count: 5000, brightness: 0), b = Self.voice(count: 4000, brightness: 4)
+        for ratios: [Float] in [[0], [0.5], [1]] {
+            let expected = try #require(blend(a, b, ratios)), reversed = try #require(blend(b, a, ratios))
+            for (isFirst, expected) in [(true, expected), (false, reversed)] {
+                var place = a
+                place.withUnsafeMutableBufferPointer { place in
+                    let place = place.baseAddress!
+                    #expect((isFirst ? PhraseBlend(place, 5000, b, 4000, ratios, 1, place) : PhraseBlend(b, 4000, place, 5000, ratios, 1, place)) == kPhraseOk)
+                }
+                #expect(place == expected)
+            }
+        }
+    }
+
+    @Test func badBlending() {
+        let a = Self.voice(count: 5000, brightness: 0)
+        for bad in [Float.nan, .infinity, -.infinity] {
+            var broken = a
+            broken[4999] = bad
+            for ratio: Float in [0, 0.5, 1] { #expect(blend(broken, a, [ratio]) == nil && blend(a, broken, [ratio]) == nil) }
+            #expect(blend(a, a, [0.5, bad]) == nil)
+        }
+        let loud = [Float](repeating: .greatestFiniteMagnitude, count: 5000)
+        #expect(blend(loud, a, [0.5]) != nil)
+        var output = a
+        #expect(PhraseBlend(a, -1, a, 5000, [0.5], 1, &output) == kPhraseFailed)
+        #expect(PhraseBlend(a, 5000, a, -1, [0.5], 1, &output) == kPhraseFailed)
+        #expect(PhraseBlend(a, 5000, a, 5000, [0.5], -1, &output) == kPhraseFailed)
+        #expect(PhraseBlend(nil, 5000, a, 5000, [0.5], 1, &output) == kPhraseFailed)
+        #expect(PhraseBlend(a, 5000, nil, 5000, [0.5], 1, &output) == kPhraseFailed)
+        #expect(PhraseBlend(a, 5000, a, 5000, nil, 1, &output) == kPhraseFailed)
+        #expect(PhraseBlend(a, 5000, a, 5000, [0.5], 1, nil) == kPhraseFailed)
+        #expect(output == a)
+    }
+
     @Test func gains() {
         func applied(_ gains: [Float], _ ends: [Int32], to samples: [Float] = [Float](repeating: 2, count: 8)) -> [Float]? {
             var samples = samples

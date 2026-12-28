@@ -140,6 +140,20 @@ typedef struct PhraseEnvelopePoint {
 PhraseResult PhraseApplyDirect(float *samples, int32_t sample_count, const float *recording, int32_t recording_count, double offset,
                                double cutoff, double position, const PhraseEnvelopePoint *envelope, int32_t point_count);
 
+enum { kPhraseBlendHop = 512 };
+
+// Blends two renderings of a phrase, such as with another voice colour, into one voice (the cross-synthesis of OpenUtau, for its
+// XSY curves): the loudness of each frequency goes from that of `a` to that of `b`, while the phases stay those of `a`. The two
+// need the same timing and pitch. ratios[i] is for the 2048 samples from i * kPhraseBlendHop on, from 0 for `a` to 1 for `b`; the
+// last one holds, and values out of that range count as its ends. Where all ratios are below 0.01 or above 0.99, or none are
+// given, the output is `a` or `b` as it is.
+//
+// Silence follows the shorter one. Writes as many samples as the longer one has. `output` can be `a` or `b`, and stays as it was
+// when this fails, which it does for values that are not finite. As in OpenUtau, blended frames are 1.6 dB quieter than others, and
+// the samples after the last whole frame, 511 at most, are silent.
+PhraseResult PhraseBlend(const float *a, int32_t a_count, const float *b, int32_t b_count, const float *ratios, int32_t ratio_count,
+                         float *output);
+
 #ifdef __cplusplus
 }
 #endif

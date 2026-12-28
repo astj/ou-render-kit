@@ -32,7 +32,7 @@ let package = Package(
             cxxSettings: [.define("FP_TYPE", to: "double"), .headerSearchPath(".")]
         ),
         .target(name: "CSeparation", dependencies: ["CWorld"], path: "OpenUtau/CSeparation", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
-        .target(name: "CPhrase", dependencies: ["CWorldline", "COuGlottal"], path: "OpenUtau/CPhrase", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
+        .target(name: "CPhrase", dependencies: ["CWorldline", "CWorld", "COuGlottal"], path: "OpenUtau/CPhrase", cxxSettings: [.headerSearchPath("../../Sources/Shared")]),
         .testTarget(name: "OuWavtoolTests", dependencies: ["COuWavtool"], resources: [.copy("Fixtures")]),
         .testTarget(name: "OuHifisamplerTests", dependencies: ["COuHifisampler"], path: "Hifisampler/Tests/OuHifisamplerTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "SeparationTests", dependencies: ["CSeparation"]),

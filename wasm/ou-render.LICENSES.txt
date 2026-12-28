@@ -53,8 +53,8 @@ https://github.com/openutau/OpenUtau, commit 0fe7964
 - OpenUtau/CWorldline is cpp/worldline of OpenUtau.
 - OpenUtau/CSeparation is a C++ port of OpenUtau.Core/Analysis/Hnsep.cs, without what runs the network.
 - OpenUtau/CPhrase is a C++ port of the phrase synthesis in OpenUtau.Core/Render/Worldline.cs, and of
-  ApplyDynamics in OpenUtau.Core/Render/Renderers.cs, AddDirects in OpenUtau.Core/Classic/WorldlineRenderer.cs and
-  ApplyEnvelope in OpenUtau.Core/Classic/ResamplerItem.cs.
+  ApplyDynamics in OpenUtau.Core/Render/Renderers.cs, AddDirects in OpenUtau.Core/Classic/WorldlineRenderer.cs,
+  ApplyEnvelope in OpenUtau.Core/Classic/ResamplerItem.cs and StftBlend in OpenUtau.Core/SignalChain/CrossSynthDSP.cs.
 - OpenUtau/COuGlottal is a C++ port of GlottalRd.cs and LfModel.cs in OpenUtau.Core/Analysis.
 - OpenUtau/COuWavtool ports the wavtools of OpenUtau's CLASSIC renderer.
 - Hifisampler/COuHifisampler ports its Hifisampler resampler.
