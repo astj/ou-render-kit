@@ -17,15 +17,6 @@ namespace {
 constexpr int64_t kHalf = kFftSize / 2;
 constexpr double kBinHz = kSampleRate / static_cast<double>(kFftSize);
 
-/// Between the harmonics, which count from 0 here. The first one stays as it is.
-/// - Parameter gains: their logarithms.
-double gainAt(double harmonic, const std::vector<double> &gains) {
-    if (!(harmonic > 0) || gains.empty()) return 1;
-    if (!(harmonic < static_cast<double>(gains.size() - 1))) return std::exp(gains.back());
-    const auto index = static_cast<int64_t>(harmonic);
-    return std::exp(gains[index] + (gains[index + 1] - gains[index]) * (harmonic - static_cast<double>(index)));
-}
-
 /// The magnitude of each harmonic of `f0`, between the bins.
 std::vector<double> harmonicPeaks(const std::vector<double> &magnitudes, double f0) {
     const double width = 0.3 * f0 / kBinHz;
@@ -93,8 +84,7 @@ std::vector<float> applyTension(const Recording &harmonic, const PitchTrack &f0,
         const double amount = measured[frame - begin] ? tension(frame * kTensionHop) : 0;
         if (!(std::abs(amount) < 1e-9)) {
             const double pitch = usablePitch(target(frame * kTensionHop));
-            std::vector<double> gains = tensionGains(rd[frame - begin], amount, pitch);
-            for (double &gain : gains) gain = std::log(std::max(gain, 1e-9));
+            const std::vector<double> gains = tensionGains(rd[frame - begin], amount, pitch);
             for (int64_t k = 0; k <= kHalf; k++) {
                 const double gain = gainAt(static_cast<double>(k) * kBinHz / pitch - 1, gains);
                 real[k] *= gain;

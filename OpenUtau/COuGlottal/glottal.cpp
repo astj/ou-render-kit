@@ -219,8 +219,15 @@ std::vector<double> tensionGains(double rd, double tension, double f0) {
     const double tense = clamp(rd * std::pow(2.0, -tension / 100), kLowestRd, kHighestRd);
     const std::vector<double> before = shape(rd, f0, count);
     std::vector<double> gains = shape(tense, f0, count);
-    for (int64_t k = 0; k < count; k++) gains[k] = before[k] > 0 ? gains[k] / before[k] : 1;
+    for (int64_t k = 0; k < count; k++) gains[k] = std::log(std::max(before[k] > 0 ? gains[k] / before[k] : 1, 1e-9));
     return gains;
+}
+
+double gainAt(double harmonic, const std::vector<double> &tensionGains) {
+    if (!(harmonic > 0) || tensionGains.empty()) return 1;
+    if (!(harmonic < static_cast<double>(tensionGains.size() - 1))) return std::exp(tensionGains.back());
+    const auto index = static_cast<int64_t>(harmonic);
+    return std::exp(tensionGains[index] + (tensionGains[index + 1] - tensionGains[index]) * (harmonic - static_cast<double>(index)));
 }
 
 }  // namespace ou

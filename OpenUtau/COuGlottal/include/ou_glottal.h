@@ -55,7 +55,10 @@ double fitRd(const std::vector<double> &amplitudes, double f0);
 /// Fills the frames without a value from those around them, and takes averages of `window` frames.
 std::vector<double> smoothRd(const std::vector<std::optional<double>> &values, int64_t window);
 
-/// How much louder each harmonic of a pitch gets when the tension of a source changes. 100 halves its Rd.
+/// How much louder each harmonic of a pitch gets when the tension of a source changes, as logarithms. 100 halves its Rd.
 std::vector<double> tensionGains(double rd, double tension, double f0);
+
+/// The gain between the harmonics, which count from 0 here. The first one stays as it is.
+double gainAt(double harmonic, const std::vector<double> &tensionGains);
 
 }  // namespace ou
