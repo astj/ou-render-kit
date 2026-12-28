@@ -6,10 +6,12 @@
 #include <cfloat>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "attempt.h"
 #include "cworldline.h"
+#include "ou_glottal.h"
 
 // Every step is rounded on its own, on any processor.
 #if defined(__clang__)
@@ -199,6 +201,35 @@ void interpolate(const float *part, const Frame &frame, double *row) {
     }
 }
 
+/// The shape of the glottal source in each frame of an analyzed range, from the spectrum of the harmonic part.
+std::vector<double> rdTrack(const float *harmonic, const double *f0, int64_t count, const AnalysisConfig &config) {
+    constexpr double binHz = static_cast<double>(kSampleRate) / kFftSize;
+    std::vector<std::optional<double>> measured(count);
+    std::vector<double> amplitudes;
+    for (int64_t i = 0; i < count; i++) {
+        if (!(f0[i] > static_cast<double>(config.f0_floor))) continue;
+        const auto harmonics = static_cast<int64_t>(std::min(ou::kHighestFit / f0[i], static_cast<double>(kBins - 2) * binHz / f0[i]));
+        if (harmonics < 2) continue;
+        amplitudes.resize(harmonics);
+        const float *power = harmonic + i * kBins;
+        for (int64_t k = 0; k < harmonics; k++) {
+            const double position = static_cast<double>(k + 1) * f0[i] / binHz;
+            const auto bin = static_cast<int64_t>(position);
+            const double t = position - static_cast<double>(bin);
+            amplitudes[k] = std::sqrt(static_cast<double>(power[bin]) * (1 - t) + static_cast<double>(power[bin + 1]) * t);
+        }
+        measured[i] = ou::fitRd(amplitudes, f0[i]);
+    }
+    // Over 20 milliseconds.
+    return ou::smoothRd(measured, std::max<int64_t>(1, static_cast<int64_t>(std::nearbyint(20 / config.frame_ms))));
+}
+
+/// The same for the range of a segment, from its whole analysis.
+std::vector<double> rdOf(const PhraseSource &source, const Frames &frames, const float *analysis) {
+    const int64_t count = frames.to - frames.from;
+    return rdTrack(analysis + 2 * count * kBins, source.f0 + (frames.from - source.first_frame), count, configFor(source.hop_size));
+}
+
 /// Grows ahead, so that adding segment by segment does not copy the whole phrase each time.
 template <typename T>
 void reserve(std::vector<T> &values, size_t count) {
@@ -217,7 +248,7 @@ struct Phrase {
     int32_t hopSize;
     bool hasHarmonics;
     double frameMs, f0Floor;
-    std::vector<double> f0, spectrum, aperiodicity, harmonic, gender, breathiness, stretch, modulation;
+    std::vector<double> f0, spectrum, aperiodicity, harmonic, gender, breathiness, stretch, modulation, rd;
     std::vector<uint8_t> isUsed;
     bool isNote = false, isPitched = false, isCurved = false;
     /// Empty for what does not change.
@@ -230,7 +261,7 @@ struct Phrase {
         if (frames <= count()) return true;
         const size_t n = static_cast<size_t>(frames), values = n * kBins;
         if (!ou::attempt([&] {
-                for (auto *each : {&f0, &gender, &breathiness, &stretch, &modulation}) reserve(*each, n);
+                for (auto *each : {&f0, &gender, &breathiness, &stretch, &modulation, &rd}) reserve(*each, n);
                 reserve(isUsed, n);
                 reserve(spectrum, values);
                 reserve(aperiodicity, values);
@@ -243,6 +274,7 @@ struct Phrase {
         breathiness.resize(n, 0.5);
         stretch.resize(n, 1);
         modulation.resize(n, 1);
+        rd.resize(n, 1);
         isUsed.resize(n, 0);
         spectrum.resize(values, 1e-12);
         aperiodicity.resize(values, 1);
@@ -267,6 +299,26 @@ PhraseResult checkAnalyzed(const Phrase *phrase, const PhraseSource *source, con
     const int64_t values = (frames.to - frames.from) * kBins * (phrase->hasHarmonics ? 3 : 2);
     const bool isSound = std::all_of(analysis, analysis + values, [](float value) { return value >= 0 && value <= FLT_MAX; });
     return isSound ? kPhraseOk : kPhraseFailed;
+}
+
+/// The tension of R1.1 changes only the harmonics, by what it does to the glottal source. The engine is to get none then.
+/// Empty when there is none.
+std::vector<double> tenseHarmonic(const Phrase &phrase, const std::vector<double> &tensions, const std::vector<double> &gender) {
+    constexpr double binHz = static_cast<double>(kSampleRate) / kFftSize;
+    std::vector<double> result;
+    for (int64_t frame = 0; frame < phrase.count(); frame++) {
+        const double f0 = phrase.f0[frame], tension = (tensions[frame] - 0.5) * 200;
+        if (!(f0 > phrase.f0Floor) || std::fabs(tension) < 1e-9) continue;
+        if (result.empty()) result = phrase.harmonic;
+        const std::vector<double> gains = ou::tensionGains(phrase.rd[frame], tension, f0);
+        // The engine shifts the gender later, and moves a frequency to this part of it.
+        const double ratio = std::pow(2.0, std::round((gender[frame] - 0.5) * 200) * 0.01);
+        for (int64_t k = 0; k < kBins; k++) {
+            const double gain = ou::gainAt(static_cast<double>(k) * binHz / ratio / f0 - 1, gains);
+            result[frame * kBins + k] *= gain * gain;
+        }
+    }
+    return result;
 }
 
 /// Leaves the frames alone where the curve is 0, even those out of 0...1.
@@ -393,10 +445,16 @@ PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseS
     for (int64_t at = first; at < last; at++) {
         if (!stretch.at(lower + skip + at - start, frame)) return kPhraseFailed;
     }
-    std::vector<double> row;
-    if (!ou::attempt([&] { row.resize(kBins); }) || !phrase->grow(end + 1)) return kPhraseFailed;
-
     const int64_t values = (frames.to - frames.from) * kBins;
+    std::vector<double> row, rd;
+    if (!ou::attempt([&] {
+            row.resize(kBins);
+            if (phrase->hasHarmonics) rd = rdOf(*source, frames, analysis);
+        }) ||
+        !phrase->grow(end + 1)) {
+        return kPhraseFailed;
+    }
+
     const double gender = segment->gender, breathiness = segment->breathiness;
     for (int64_t at = first; at < last; at++) {
         const double weight = at < fadeInEnd ? static_cast<double>(at - start) / static_cast<double>(fadeInEnd - start)
@@ -417,6 +475,7 @@ PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseS
         double *aperiodicity = &phrase->aperiodicity[at * kBins];
         for (int64_t k = 0; k < kBins; k++) aperiodicity[k] = aperiodicity[k] * old + row[k] * fresh;
         if (phrase->hasHarmonics) {
+            phrase->rd[at] = phrase->rd[at] * old + (rd[frame.index] * (1 - frame.t) + rd[frame.next] * frame.t) * fresh;
             interpolate(analysis + 2 * values, frame, row.data());
             double *harmonic = &phrase->harmonic[at * kBins];
             for (int64_t k = 0; k < kBins; k++) harmonic[k] += row[k] * weight;
@@ -441,7 +500,13 @@ PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const Phr
     for (int64_t i = 0; i < frame_count; i++) {
         if (!stretch.at(stretched(i), frame)) return kPhraseFailed;
     }
-    if (!phrase->grow(frame_count)) return kPhraseFailed;
+    std::vector<double> rd;
+    if (!ou::attempt([&] {
+            if (phrase->hasHarmonics) rd = rdOf(*source, frames, analysis);
+        }) ||
+        !phrase->grow(frame_count)) {
+        return kPhraseFailed;
+    }
     phrase->isNote = true;
 
     const int64_t values = (frames.to - frames.from) * kBins;
@@ -453,7 +518,10 @@ PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const Phr
         phrase->breathiness[i] = segment->breathiness;
         interpolate(analysis, frame, &phrase->spectrum[i * kBins]);
         interpolate(analysis + values, frame, &phrase->aperiodicity[i * kBins]);
-        if (phrase->hasHarmonics) interpolate(analysis + 2 * values, frame, &phrase->harmonic[i * kBins]);
+        if (phrase->hasHarmonics) {
+            phrase->rd[i] = rd[frame.index] * (1 - frame.t) + rd[frame.next] * frame.t;
+            interpolate(analysis + 2 * values, frame, &phrase->harmonic[i * kBins]);
+        }
     }
     return kPhraseOk;
 }
@@ -479,6 +547,7 @@ PhraseResult PhraseSetPitch(Phrase *phrase, const double *f0, int32_t count) {
         phrase->stretch[to] = phrase->stretch[from];
         phrase->gender[to] = phrase->gender[from];
         phrase->breathiness[to] = phrase->breathiness[from];
+        phrase->rd[to] = phrase->rd[from];
         for (auto *values : {&phrase->spectrum, &phrase->aperiodicity, &phrase->harmonic}) {
             if (!values->empty()) std::copy_n(values->begin() + from * kBins, kBins, values->begin() + to * kBins);
         }
@@ -546,7 +615,9 @@ PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voici
         // which copies it first).
         const auto writable = [](const std::vector<double> &values) { return const_cast<double *>(values.data()); };
         if (phrase->hasHarmonics) {
-            WorldSynthesisContinuousNoise(writable(phrase->f0), count, writable(phrase->spectrum), writable(phrase->harmonic),
+            const std::vector<double> tense = tenseHarmonic(*phrase, tensions, gender);
+            std::fill(tensions.begin(), tensions.end(), 0.5);
+            WorldSynthesisContinuousNoise(writable(phrase->f0), count, writable(phrase->spectrum), writable(tense.empty() ? phrase->harmonic : tense),
                                           writable(phrase->aperiodicity), writable(phrase->stretch), kFftSize, phrase->hopSize, kSampleRate,
                                           seed, y.data(), gender.data(), tensions.data(), breathiness.data(), voicings.data());
         } else {

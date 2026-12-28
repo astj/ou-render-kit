@@ -1,6 +1,7 @@
 # CPhrase
 
 Assembles recorded segments into a sung phrase for OpenUtau’s WORLDLINE-R and R1.1 renderers. It ports the phrase logic in `Worldline.cs` from C# to C++ and uses CWorldline for synthesis. The gain, direct-phoneme and envelope operations also draw on `Renderers.cs`, `WorldlineRenderer.cs` and `ResamplerItem.cs`.
+The tension of R1.1 uses the glottal model of [COuGlottal](../COuGlottal/README.md).
 
 Create a phrase with `PhraseCreate`. For each segment, find its source range with `PhraseFindRange`,
 analyze it with `PhraseAnalyze`, then crossfade it into the phrase with `PhraseAdd`. Analysis can be reused for the same source and range.

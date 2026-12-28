@@ -398,6 +398,87 @@ struct PhraseTests {
         }
     }
 
+    // MARK: Compared with OpenUtau
+
+    /// 40 harmonics of 220 Hz, which get louder with time.
+    private static func voice(count: Int, brightness: Double) -> [Float] {
+        (0..<count).map { i in
+            let t = Double(i) / 44100
+            var sum = 0.0
+            for k in 1...40 { sum += pow(Double(k), -(2 - brightness * t)) * sin(2 * .pi * 220 * Double(k) * t + Double(k * k)) }
+            return Float(0.2 * sum)
+        }
+    }
+
+    /// For each piece, the level of the samples and that of their differences, which are mostly high frequencies.
+    private func areLevels(_ samples: [Float], _ expected: [(Double, Double)], size: Int) -> Bool {
+        samples.count / size == expected.count && expected.enumerated().allSatisfy { index, expected in
+            var sum = 0.0, differences = 0.0
+            for i in (index * size)..<((index + 1) * size) {
+                sum += Double(samples[i]) * Double(samples[i])
+                if i > 0 { differences += pow(Double(samples[i]) - Double(samples[i - 1]), 2) }
+            }
+            let levels = ((sum / Double(size)).squareRoot(), (differences / Double(size)).squareRoot())
+            return abs(levels.0 - expected.0) < 5e-6 && abs(levels.1 - expected.1) < 5e-6
+        }
+    }
+
+    /// The numbers are from `PhraseSynthV2.SynthContinuousNoise` of OpenUtau 0fe7964, with these samples and harmonics.
+    @Test func tensionOfHarmonics() throws {
+        let harmonics = Self.voice(count: 66_150, brightness: 0.8)
+        let samples = harmonics.enumerated().map { i, value in Float(Double(value) + 0.01 * sin(Double(i * i % 1009))) }
+        let f0 = [Double](repeating: 220, count: 301)
+        var segment = Self.segment(at: 0)
+        (segment.cutoff, segment.modulation) = (-800, 0)
+
+        func sung(gender: Double = 0, tension: [Double]) throws -> [Float] {
+            let phrase = try #require(PhraseCreate(220, 1))
+            defer { PhraseFree(phrase) }
+            samples.withUnsafeBufferPointer { samples in
+                harmonics.withUnsafeBufferPointer { harmonics in
+                    f0.withUnsafeBufferPointer { f0 in
+                        var source = PhraseSource(samples: samples.baseAddress, harmonics: harmonics.baseAddress, f0: f0.baseAddress,
+                                                  average_f0: 220, hop_size: 220, first_frame: 0, sample_count: Int32(samples.count),
+                                                  frame_count: 301, total_samples: Int32(samples.count), total_frames: 301,
+                                                  peak: samples.lazy.map(abs).max()!)
+                        var range = PhraseRange()
+                        #expect(PhraseFindRange(&source, &segment, &range) == kPhraseOk)
+                        var analysis = [Float](repeating: 0, count: Int(PhraseAnalysisSize(&source, &range)))
+                        #expect(PhraseAnalyze(&source, &range, &analysis) == kPhraseOk)
+                        #expect(PhraseAdd(phrase, &source, &segment, &range, analysis) == kPhraseOk)
+                    }
+                }
+            }
+            #expect(PhraseFrameCount(phrase) == 121)
+            #expect(setCurves(phrase, gender: tension.map { _ in gender }, tension: tension) == kPhraseOk)
+            #expect(PhraseSetPitch(phrase, [330], 1) == kPhraseOk)
+            return synthesize(phrase)
+        }
+        #expect(areLevels(try sung(tension: [0]), [
+            (0.128198, 0.014128), (0.151836, 0.016752), (0.155252, 0.017463), (0.159493, 0.017946), (0.162776, 0.018837),
+        ], size: 4410))
+        #expect(areLevels(try sung(tension: [-0.5]), [
+            (0.122005, 0.013375), (0.144914, 0.015635), (0.147676, 0.015925), (0.150672, 0.015885), (0.152398, 0.015947),
+        ], size: 4410))
+        #expect(areLevels(try sung(tension: [0.5]), [
+            (0.152575, 0.021151), (0.182297, 0.027584), (0.189192, 0.032319), (0.198416, 0.038141), (0.208743, 0.046280),
+        ], size: 4410))
+        #expect(areLevels(try sung(gender: 0.2, tension: (0..<121).map { 0.5 * Double($0) / 120 }), [
+            (0.066087, 0.011216), (0.082259, 0.013498), (0.090191, 0.014715), (0.100820, 0.017152), (0.114428, 0.022243),
+        ], size: 4410))
+    }
+
+    /// Whatever the pitch, and for tension far out of its range.
+    @Test func tensionAtAnyPitch() throws {
+        let phrase = try unpitched(.harmonic, gender: 0.9)
+        defer { PhraseFree(phrase) }
+        // Only a few frames of the high ones, which take long.
+        let pitches = [Double](repeating: 71.1, count: 40) + [19000, 19000, 11000, 11000, 3000, 3000, 799, 801]
+        #expect(PhraseSetPitch(phrase, pitches, Int32(pitches.count)) == kPhraseOk)
+        #expect(self.pitches(phrase).contains { $0 > 18000 })
+        for tension in [-1e9, 0.5001, 1e9] { #expect(synthesize(phrase, tension: tension).allSatisfy { $0.isFinite }) }
+    }
+
     @Test func gains() {
         func applied(_ gains: [Float], _ ends: [Int32], to samples: [Float] = [Float](repeating: 2, count: 8)) -> [Float]? {
             var samples = samples

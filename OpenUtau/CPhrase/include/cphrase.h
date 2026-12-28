@@ -116,8 +116,9 @@ int32_t PhraseFrameCount(const Phrase *phrase);
 const double *PhraseF0(const Phrase *phrase);
 
 int32_t PhraseSampleCount(const Phrase *phrase);
-// `tension` and `voicing` are from 0 to 1; 0.5 and 1 change nothing. `seed` is for the noise of R1.1. Writes PhraseSampleCount
-// values.
+// `tension` and `voicing` are from 0 to 1; 0.5 and 1 change nothing. In R, tension tilts the spectrum. In R1.1, it makes the
+// glottal source of the harmonic part tenser or laxer, for what was found of it in the recordings; as in OpenUtau, that leaves
+// pitches below about 65 Hz alone. `seed` is for the noise of R1.1. Writes PhraseSampleCount values.
 PhraseResult PhraseSynthesize(const Phrase *phrase, double tension, double voicing, uint64_t seed, float *output);
 
 void PhraseFree(Phrase *phrase);

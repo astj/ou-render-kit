@@ -15,7 +15,7 @@ Distribute the bundled `wasm/ou-render.wasm` with [ou-render.LICENSES.txt](wasm/
 | SwiftPM product | Third-party components used |
 | --- | --- |
 | CWorldline | OpenUtau, WORLD (including Ooura FFT), libpyin and its bundled libgvps |
-| CPhrase | OpenUtau and the dependencies of CWorldline |
+| CPhrase | OpenUtau, ciglet and the dependencies of CWorldline |
 | CSeparation | OpenUtau, vocal-remover and WORLD (including Ooura FFT) |
 | COuWavtool | OpenUtau and NWaves |
 | COuHifisampler | OpenUtau, hifisampler, SingingVocoders, librosa and ciglet |
