@@ -54,7 +54,7 @@ Nothing is built for Apple platforms, so run `swift test` on a Mac as well.
 
 ## Updating upstream code
 
-The OpenUtau import and ports are based on `edd6c4a`, which the wasm workflow names too. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
+The OpenUtau import and ports are based on `0fe7964`, which the wasm workflow names too. Check [the upstream revisions and local changes](THIRD_PARTY_NOTICES.md)
 before updating. Keep the independent `natural_spline` implementation in place of upstream's GPL spline.h, and preserve WORLD's
 thread-local random state for parallel synthesis.
 

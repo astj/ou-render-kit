@@ -46,7 +46,7 @@ jobs:
         with:
           repository: openutau/OpenUtau
           # The commit in THIRD_PARTY_NOTICES.md.
-          ref: edd6c4aa43b6810228d7ef8b420c3de1c81fa0f1
+          ref: 0fe79641e51865c78c39137dff3933ea65d871f1
           path: upstream
           sparse-checkout: runtimes/wasm
       - run: node wasm/compare.mjs upstream

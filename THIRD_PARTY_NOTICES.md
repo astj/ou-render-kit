@@ -4,7 +4,7 @@ Original ou-render-kit code outside `Hifisampler/`, including `Sources/Shared` a
 Project contributions under `Hifisampler/`, including the Swift tests and JSON fixtures in `Hifisampler/Tests/`, are distributed under [Apache-2.0](Hifisampler/LICENSE).
 The components below retain their upstream licenses and notices.
 
-Except for the Zig runtime, everything below comes from OpenUtau commit `edd6c4a` or is used as that commit references it.
+Except for the Zig runtime, everything below comes from OpenUtau commit `0fe7964` or is used as that commit references it.
 Sections give a revision of their own only where OpenUtau pins one.
 
 Include this notice and the root license when distributing builds. For a build containing
@@ -22,7 +22,7 @@ Distribute the bundled `wasm/ou-render.wasm` with [ou-render.LICENSES.txt](wasm/
 
 ## OpenUtau
 
-<https://github.com/openutau/OpenUtau>, commit `edd6c4a`
+<https://github.com/openutau/OpenUtau>, commit `0fe7964`
 
 - `OpenUtau/CWorldline` is `cpp/worldline` of OpenUtau.
 - `OpenUtau/CSeparation` is a C++ port of `OpenUtau.Core/Analysis/Hnsep.cs`, without what runs the network.
