@@ -301,6 +301,25 @@ struct PhraseTests {
         }
     }
 
+    @Test func gainAtEndOfPartialSource() {
+        var recording = Recording()
+        recording.samples.removeLast(100)
+        recording.samples[recording.samples.count - 1] = -0.8
+        var segment = Self.segment(at: 0)
+        segment.cutoff = 0
+        segment.normalize = 100
+        var range = PhraseRange()
+        recording.withSource(frames: 18..<150) { source in
+            #expect(PhraseFindRange(&source, &segment, &range) == kPhraseOk)
+            let weight = Float(1 / (1 + exp(-5.0)))
+            #expect(range.gain == Float(0.5 / Double(0.8 * weight + source.peak * (1 - weight))))
+        }
+        recording.samples[recording.samples.count - 1] = .nan
+        recording.withSource(frames: 18..<150) { source in
+            #expect(PhraseFindRange(&source, &segment, &range) == kPhraseFailed)
+        }
+    }
+
     // MARK: Curves
 
     private enum Kind: CaseIterable { case plain, harmonic, note }

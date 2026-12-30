@@ -123,9 +123,7 @@ std::vector<float> cut(const PhraseSource &source, const float *whole, int64_t f
 
 /// Brings the peak towards 0.5. Mostly unvoiced ranges go by the peak of the whole file instead of their own, or consonants
 /// would be blown up.
-double levelingGain(const std::vector<float> &samples, const double *f0, int64_t frames, double f0Floor, float filePeak, int32_t amount) {
-    float peak = 0;
-    for (float sample : samples) peak = std::max(peak, std::fabs(sample));
+double levelingGain(float peak, const double *f0, int64_t frames, double f0Floor, float filePeak, int32_t amount) {
     const double voiced = static_cast<double>(std::count_if(f0, f0 + frames, [&](double value) { return value > f0Floor; })) /
                           static_cast<double>(frames);
     const float weight = static_cast<float>(1 / (1 + std::exp(5 - 10 * voiced)));
@@ -344,19 +342,16 @@ PhraseResult PhraseFindRange(const PhraseSource *source, const PhraseSegment *se
     if (found != kPhraseOk) return found;
     const PhraseResult checked = checkRange(*source, frames.from, frames.to, true);
     if (checked != kPhraseOk) return checked;
-    float gain = 0;
-    bool isFinite = false;
-    if (!ou::attempt([&] {
-            const std::vector<float> samples = cut(*source, source->samples, frames.from, frames.to);
-            const double leveling = levelingGain(samples, source->f0 + (frames.from - source->first_frame), frames.to - frames.from,
-                                                 static_cast<double>(configFor(source->hop_size).f0_floor), source->peak, segment->normalize);
-            if (!(std::fabs(leveling) <= FLT_MAX)) return;
-            gain = static_cast<float>(segment->volume) * 0.01f * static_cast<float>(leveling);
-            isFinite = std::isfinite(gain);
-        }) ||
-        !isFinite) {
-        return kPhraseFailed;
-    }
+    // Silence beyond the recording cannot raise the peak.
+    const Samples samples = samplesOf(*source, frames.from, frames.to);
+    const int64_t start = static_cast<int64_t>(source->first_frame) * source->hop_size;
+    float peak = 0;
+    for (int64_t i = samples.from; i < samples.to; i++) peak = std::max(peak, std::fabs(source->samples[i - start]));
+    const double leveling = levelingGain(peak, source->f0 + (frames.from - source->first_frame), frames.to - frames.from,
+                                         static_cast<double>(configFor(source->hop_size).f0_floor), source->peak, segment->normalize);
+    if (!(std::fabs(leveling) <= FLT_MAX)) return kPhraseFailed;
+    const float gain = static_cast<float>(segment->volume) * 0.01f * static_cast<float>(leveling);
+    if (!std::isfinite(gain)) return kPhraseFailed;
     *range = {static_cast<int32_t>(frames.from), static_cast<int32_t>(frames.to), gain};
     return kPhraseOk;
 }
