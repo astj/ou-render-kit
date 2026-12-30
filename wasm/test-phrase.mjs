@@ -72,8 +72,15 @@ for (const withHarmonics of [false, true]) {
     const size = Number(kit.PhraseAnalysisSize(source, range))
     check(from === 18 && to === 102 && gain > 0 && size === (to - from) * BINS * (withHarmonics ? 3 : 2), `frames ${from}..${to}, gain ${gain}`)
     const analysis = kit.malloc(size * 4)
-    check(kit.PhraseAnalyze(source, range, analysis) === OK, 'analysis')
-    check(kit.PhraseAdd(phrase, source, segment, range, analysis) === OK, 'added')
+    if (withHarmonics && position === 500) {
+      const rd = kit.malloc((to - from) * 8)
+      check(kit.PhraseAnalyzeWithRd(source, range, analysis, rd) === OK, 'analysis with Rd')
+      check(kit.PhraseAddWithRd(phrase, source, segment, range, analysis, rd) === OK, 'added with Rd')
+      kit.free(rd)
+    } else {
+      check(kit.PhraseAnalyze(source, range, analysis) === OK, 'analysis')
+      check(kit.PhraseAdd(phrase, source, segment, range, analysis) === OK, 'added')
+    }
     kit.free(analysis)
   }
   writeSegment(segment, { ...note, cutoff: 1400 })

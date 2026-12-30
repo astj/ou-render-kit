@@ -82,6 +82,10 @@ PhraseResult PhraseFindRange(const PhraseSource *source, const PhraseSegment *se
 int64_t PhraseAnalysisSize(const PhraseSource *source, const PhraseRange *range);
 PhraseResult PhraseAnalyze(const PhraseSource *source, const PhraseRange *range, float *analysis);
 
+// To cache the glottal shape with a harmonic analysis, supply an extra buffer of range->to - range->from
+// doubles. Keep it with that analysis, including the same source pitches. NULL gives the usual analysis.
+PhraseResult PhraseAnalyzeWithRd(const PhraseSource *source, const PhraseRange *range, float *analysis, double *rd);
+
 typedef struct Phrase Phrase;
 
 // Returns NULL for a hop size out of 64...2048, or 64...1024 with harmonics, or when there is no memory. With `has_harmonics`,
@@ -91,11 +95,19 @@ Phrase *PhraseCreate(int32_t hop_size, int32_t has_harmonics);
 // Cross-fades the segment with what is there. The phrase stays as it was when this fails.
 PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range, const float *analysis);
 
+// Pass the Rd values from PhraseAnalyzeWithRd, or NULL to estimate them here.
+PhraseResult PhraseAddWithRd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
+                             const float *analysis, const double *rd);
+
 // For CLASSIC, where each note is synthesized on its own: puts frames of the stretched sound into an empty phrase, without a
 // fade. Those before its start and after its end repeat the outermost ones. What the segment says about its place in the
 // phrase is not used, and neither is `skip`. For the sound of CLASSIC, pass volume 100, normalize 0 and modulation 0.
 PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
                            const float *analysis, int32_t first_frame, int32_t frame_count);
+
+// Pass the Rd values from PhraseAnalyzeWithRd, or NULL to estimate them here.
+PhraseResult PhraseSetNoteWithRd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
+                                 const float *analysis, const double *rd, int32_t first_frame, int32_t frame_count);
 
 // Puts the pitch in Hz of each frame on the voiced ones; the last value holds for the rest. To call once, after all segments:
 // it also completes the last frame. Nothing can be added after it.

@@ -123,9 +123,7 @@ std::vector<float> cut(const PhraseSource &source, const float *whole, int64_t f
 
 /// Brings the peak towards 0.5. Mostly unvoiced ranges go by the peak of the whole file instead of their own, or consonants
 /// would be blown up.
-double levelingGain(const std::vector<float> &samples, const double *f0, int64_t frames, double f0Floor, float filePeak, int32_t amount) {
-    float peak = 0;
-    for (float sample : samples) peak = std::max(peak, std::fabs(sample));
+double levelingGain(float peak, const double *f0, int64_t frames, double f0Floor, float filePeak, int32_t amount) {
     const double voiced = static_cast<double>(std::count_if(f0, f0 + frames, [&](double value) { return value > f0Floor; })) /
                           static_cast<double>(frames);
     const float weight = static_cast<float>(1 / (1 + std::exp(5 - 10 * voiced)));
@@ -287,7 +285,7 @@ namespace {
 
 /// What PhraseAdd and PhraseSetNote check alike.
 PhraseResult checkAnalyzed(const Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
-                           const float *analysis, Frames &frames) {
+                           const float *analysis, const double *rd, Frames &frames) {
     if (!phrase || phrase->isPitched || phrase->isCurved || !isSource(source) || !isSegment(segment) || !range || !analysis) return kPhraseFailed;
     if (source->hop_size != phrase->hopSize || (source->harmonics != nullptr) != phrase->hasHarmonics) return kPhraseFailed;
     const PhraseResult found = findFrames(*source, *segment, frames);
@@ -295,6 +293,11 @@ PhraseResult checkAnalyzed(const Phrase *phrase, const PhraseSource *source, con
     if (range->from != frames.from || range->to != frames.to) return kPhraseFailed;
     const PhraseResult checked = checkRange(*source, frames.from, frames.to, false);
     if (checked != kPhraseOk) return checked;
+    if (rd) {
+        // The fitted range is 0.02 to 3. Allow for rounding when smoothing it.
+        const auto valid = [](double value) { return value >= 0.01 && value <= 4; };
+        if (!phrase->hasHarmonics || !std::all_of(rd, rd + (frames.to - frames.from), valid)) return kPhraseFailed;
+    }
     // Spectra and aperiodicities cannot be negative, and the engine's noise does not take what is not a number.
     const int64_t values = (frames.to - frames.from) * kBins * (phrase->hasHarmonics ? 3 : 2);
     const bool isSound = std::all_of(analysis, analysis + values, [](float value) { return value >= 0 && value <= FLT_MAX; });
@@ -339,19 +342,16 @@ PhraseResult PhraseFindRange(const PhraseSource *source, const PhraseSegment *se
     if (found != kPhraseOk) return found;
     const PhraseResult checked = checkRange(*source, frames.from, frames.to, true);
     if (checked != kPhraseOk) return checked;
-    float gain = 0;
-    bool isFinite = false;
-    if (!ou::attempt([&] {
-            const std::vector<float> samples = cut(*source, source->samples, frames.from, frames.to);
-            const double leveling = levelingGain(samples, source->f0 + (frames.from - source->first_frame), frames.to - frames.from,
-                                                 static_cast<double>(configFor(source->hop_size).f0_floor), source->peak, segment->normalize);
-            if (!(std::fabs(leveling) <= FLT_MAX)) return;
-            gain = static_cast<float>(segment->volume) * 0.01f * static_cast<float>(leveling);
-            isFinite = std::isfinite(gain);
-        }) ||
-        !isFinite) {
-        return kPhraseFailed;
-    }
+    // Silence beyond the recording cannot raise the peak.
+    const Samples samples = samplesOf(*source, frames.from, frames.to);
+    const int64_t start = static_cast<int64_t>(source->first_frame) * source->hop_size;
+    float peak = 0;
+    for (int64_t i = samples.from; i < samples.to; i++) peak = std::max(peak, std::fabs(source->samples[i - start]));
+    const double leveling = levelingGain(peak, source->f0 + (frames.from - source->first_frame), frames.to - frames.from,
+                                         static_cast<double>(configFor(source->hop_size).f0_floor), source->peak, segment->normalize);
+    if (!(std::fabs(leveling) <= FLT_MAX)) return kPhraseFailed;
+    const float gain = static_cast<float>(segment->volume) * 0.01f * static_cast<float>(leveling);
+    if (!std::isfinite(gain)) return kPhraseFailed;
     *range = {static_cast<int32_t>(frames.from), static_cast<int32_t>(frames.to), gain};
     return kPhraseOk;
 }
@@ -365,7 +365,11 @@ int64_t PhraseAnalysisSize(const PhraseSource *source, const PhraseRange *range)
 }
 
 PhraseResult PhraseAnalyze(const PhraseSource *source, const PhraseRange *range, float *analysis) {
-    if (!isSource(source) || !range || !analysis || !std::isfinite(range->gain)) return kPhraseFailed;
+    return PhraseAnalyzeWithRd(source, range, analysis, nullptr);
+}
+
+PhraseResult PhraseAnalyzeWithRd(const PhraseSource *source, const PhraseRange *range, float *analysis, double *rd) {
+    if (!isSource(source) || !range || !analysis || (rd && !source->harmonics) || !std::isfinite(range->gain)) return kPhraseFailed;
     const int64_t from = range->from, to = range->to;
     const PhraseResult checked = checkRange(*source, from, to, true);
     if (checked != kPhraseOk) return checked;
@@ -399,6 +403,10 @@ PhraseResult PhraseAnalyze(const PhraseSource *source, const PhraseRange *range,
                 *out++ = fits ? static_cast<float>(value) : 0;
             }
         }
+        if (isDone && rd) {
+            const auto track = rdTrack(analysis + 2 * values, given, count, config);
+            std::copy(track.begin(), track.end(), rd);
+        }
     });
     return hadMemory && isDone ? kPhraseOk : kPhraseFailed;
 }
@@ -417,8 +425,13 @@ Phrase *PhraseCreate(int32_t hop_size, int32_t has_harmonics) {
 
 PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
                        const float *analysis) {
+    return PhraseAddWithRd(phrase, source, segment, range, analysis, nullptr);
+}
+
+PhraseResult PhraseAddWithRd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
+                             const float *analysis, const double *rd) {
     Frames frames;
-    const PhraseResult checked = checkAnalyzed(phrase, source, segment, range, analysis, frames);
+    const PhraseResult checked = checkAnalyzed(phrase, source, segment, range, analysis, rd, frames);
     if (checked != kPhraseOk) return checked;
     if (phrase->isNote) return kPhraseFailed;
 
@@ -446,10 +459,13 @@ PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseS
         if (!stretch.at(lower + skip + at - start, frame)) return kPhraseFailed;
     }
     const int64_t values = (frames.to - frames.from) * kBins;
-    std::vector<double> row, rd;
+    std::vector<double> row, estimated;
     if (!ou::attempt([&] {
             row.resize(kBins);
-            if (phrase->hasHarmonics) rd = rdOf(*source, frames, analysis);
+            if (phrase->hasHarmonics && !rd) {
+                estimated = rdOf(*source, frames, analysis);
+                rd = estimated.data();
+            }
         }) ||
         !phrase->grow(end + 1)) {
         return kPhraseFailed;
@@ -487,8 +503,13 @@ PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseS
 
 PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
                            const float *analysis, int32_t first_frame, int32_t frame_count) {
+    return PhraseSetNoteWithRd(phrase, source, segment, range, analysis, nullptr, first_frame, frame_count);
+}
+
+PhraseResult PhraseSetNoteWithRd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
+                                 const float *analysis, const double *rd, int32_t first_frame, int32_t frame_count) {
     Frames frames;
-    const PhraseResult checked = checkAnalyzed(phrase, source, segment, range, analysis, frames);
+    const PhraseResult checked = checkAnalyzed(phrase, source, segment, range, analysis, rd, frames);
     if (checked != kPhraseOk) return checked;
     if (phrase->count() != 0 || frame_count < 0 || frame_count > kLongestPhrase) return kPhraseFailed;
 
@@ -500,9 +521,12 @@ PhraseResult PhraseSetNote(Phrase *phrase, const PhraseSource *source, const Phr
     for (int64_t i = 0; i < frame_count; i++) {
         if (!stretch.at(stretched(i), frame)) return kPhraseFailed;
     }
-    std::vector<double> rd;
+    std::vector<double> estimated;
     if (!ou::attempt([&] {
-            if (phrase->hasHarmonics) rd = rdOf(*source, frames, analysis);
+            if (phrase->hasHarmonics && !rd) {
+                estimated = rdOf(*source, frames, analysis);
+                rd = estimated.data();
+            }
         }) ||
         !phrase->grow(frame_count)) {
         return kPhraseFailed;
