@@ -36,6 +36,7 @@ Distribute the bundled `wasm/ou-render.wasm` with [ou-render.LICENSES.txt](wasm/
 Local changes in `OpenUtau/CWorldline`:
 
 - The third-party `spline.h` is not used. `worldline/common/natural_spline.{h,cpp}` is an independent replacement.
+- Synthesis shares the unit gains of neutral tension frames and applies the low-frequency aperiodicity floor without a full matrix copy.
 - Debug-only code that writes `.npy` files is removed, as are the unused audio output, tests and build files.
 - `include/cworldline.h` is a plain C header added for Swift.
 - `pyin.h` is included without an `extern "C"` block around it, since the header now has its own.
