@@ -195,12 +195,19 @@ DLL_API int WorldSynthesis(double* const f0, int f0_length,
     }
   }
 
-  std::vector<std::vector<double>> ten =
-      worldline::vec2d(sp_size, f0_length, 1);
+  // WORLD only reads these rows. At zero tension the spline is zero
+  // everywhere, so all neutral frames can share the same unit gains.
+  std::vector<double> neutral(sp_size, 1.0);
+  std::vector<double*> ten(f0_length, neutral.data());
+  std::vector<std::vector<double>> curves;
   if (tension != nullptr) {
+    curves.reserve(f0_length);
     for (int i = 0; i < f0_length; ++i) {
-      ten[i] = worldline::GetTensionCoefficients(
-          f0[i], fs, std::lround((tension[i] - 0.5) * 200), sp_size);
+      const int value = std::lround((tension[i] - 0.5) * 200);
+      if (value == 0) continue;
+      curves.push_back(
+          worldline::GetTensionCoefficients(f0[i], fs, value, sp_size));
+      ten[i] = curves.back().data();
     }
   }
 
@@ -221,9 +228,8 @@ DLL_API int WorldSynthesis(double* const f0, int f0_length,
     }
   }
 
-  auto ten_wrapper = worldline::vec2d_wrapper(ten);
   Synthesis(f0, f0_length, sp, ap, fft_size, frame_period, fs,
-            ten_wrapper.data(), bre.data(), voi.data(), y_length, y);
+            ten.data(), bre.data(), voi.data(), y_length, y);
 
   if (is_mgc) {
     for (int i = 0; i < f0_length; ++i) {
@@ -308,21 +314,6 @@ DLL_API int WorldSynthesisContinuousNoise(
   double frame_period = hop_size * 1000.0 / fs;
   int y_length = WorldSynthesisSampleCount(f0_length, frame_period, fs);
 
-  // Below f0 CheapTrick's sp is flat at the first harmonic's level, not a real
-  // spectrum; the separation's ratio there would render a hum under the voice.
-  // D4C's aperiodicity starts at -60 dB at 0 Hz for the same reason.
-  std::vector<double> ap_used(ap, ap + count);
-  double f0_floor = GetF0FloorForCheapTrick(fs, fft_size);
-  for (int i = 0; i < f0_length; ++i) {
-    if (f0[i] <= f0_floor) {
-      continue;
-    }
-    int below =
-        std::min(sp_size, static_cast<int>(std::ceil(f0[i] * fft_size / fs)));
-    std::fill_n(ap_used.begin() + static_cast<size_t>(i) * sp_size, below,
-                1e-3);
-  }
-
   // Periodic half: harmonic_sp, fully periodic. Breathiness 0 mutes WORLD's
   // own aperiodic part. Copies, since WorldSynthesis gender-shifts sp in place.
   std::vector<double> periodic(y_length);
@@ -338,6 +329,7 @@ DLL_API int WorldSynthesisContinuousNoise(
   }
 
   // Noise half.
+  double f0_floor = GetF0FloorForCheapTrick(fs, fft_size);
   double window_power = worldline::WindowPower(hop_size);
   std::vector<double> target(count);
   std::vector<double> alpha(f0_length);
@@ -349,9 +341,16 @@ DLL_API int WorldSynthesisContinuousNoise(
     // WorldSynthesis's breathiness gain on the aperiodic amplitude.
     double b = breathiness[i];
     double gain = b > 0.5 ? b * 4 - 1 : b * 2;
-    const double* a = ap_used.data() + static_cast<size_t>(i) * sp_size;
+    // Below f0 CheapTrick's sp is flat at the first harmonic's level, not a
+    // real spectrum. Use -60 dB here to avoid a hum, without copying all ap.
+    int below = 0;
+    if (f0[i] > f0_floor) {
+      below =
+          std::min(sp_size, static_cast<int>(std::ceil(f0[i] * fft_size / fs)));
+    }
+    const double* a = ap + static_cast<size_t>(i) * sp_size;
     for (int k = 0; k < sp_size; ++k) {
-      row[k] *= a[k] * window_power * gain * gain;
+      row[k] *= (k < below ? 1e-3 : a[k]) * window_power * gain * gain;
     }
     alpha[i] = std::clamp(2.0 - stretch[i], 0.0, 1.0);
   }

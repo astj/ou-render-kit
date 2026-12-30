@@ -320,6 +320,21 @@ struct PhraseTests {
         }
     }
 
+    @Test func mixedTension() throws {
+        let plain = try unpitched(.plain), mixed = try unpitched(.plain)
+        defer { [plain, mixed].forEach(PhraseFree) }
+        let half = Int(PhraseFrameCount(mixed)) / 2
+        // Values within half a step of neutral round to the same unit gains.
+        #expect(setCurves(mixed, tension: [Double](repeating: 0.001, count: half) + [0.25]) == kPhraseOk)
+        for each in [plain, mixed] { #expect(PhraseSetPitch(each, [220], 1) == kPhraseOk) }
+        let neutral = synthesize(plain), changed = synthesize(plain, tension: 0.75)
+        let audio = synthesize(mixed)
+        let left = half * 441 - 2048, right = half * 441 + 2048
+        #expect(audio[..<left] == neutral[..<left])
+        #expect(audio[right...] == changed[right...])
+        #expect(audio != neutral)
+    }
+
     @Test(arguments: Kind.allCases) private func constantCurves(kind: Kind) throws {
         let plain = try unpitched(kind)
         let gender = (try unpitched(kind, gender: 0.75), try unpitched(kind))
