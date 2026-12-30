@@ -183,6 +183,49 @@ struct PhraseTests {
         #expect(PhraseCreate(63, 0) == nil && PhraseCreate(2049, 0) == nil && PhraseCreate(1025, 1) == nil)
     }
 
+    @Test func cachedRdMatchesAddAndSetNote() throws {
+        let recording = Recording(hop: 220)
+        let phrase = try #require(PhraseCreate(220, 1))
+        let cached = try #require(PhraseCreate(220, 1))
+        let note = try #require(PhraseCreate(220, 1))
+        let cachedNote = try #require(PhraseCreate(220, 1))
+        defer { [phrase, cached, note, cachedNote].forEach(PhraseFree) }
+
+        try recording.withSource(harmonics: true) { source in
+            var segment = Self.segment(at: 0)
+            (segment.cutoff, segment.modulation) = (-800, 0)
+            var range = PhraseRange()
+            try #require(PhraseFindRange(&source, &segment, &range) == kPhraseOk)
+            let size = Int(PhraseAnalysisSize(&source, &range))
+            var analysis = [Float](repeating: 0, count: size)
+            var cachedAnalysis = [Float](repeating: 0, count: size)
+            var rd = [Double](repeating: 0, count: Int(range.to - range.from))
+            try #require(PhraseAnalyze(&source, &range, &analysis) == kPhraseOk)
+            try #require(PhraseAnalyzeWithRd(&source, &range, &cachedAnalysis, &rd) == kPhraseOk)
+            #expect(cachedAnalysis.elementsEqual(analysis))
+            try #require(!rd.isEmpty && rd.allSatisfy { $0.isFinite && $0 > 0 })
+
+            var badRd = rd
+            badRd[0] = .nan
+            #expect(PhraseAddWithRd(cached, &source, &segment, &range, cachedAnalysis, badRd) == kPhraseFailed)
+            #expect(PhraseAdd(phrase, &source, &segment, &range, analysis) == kPhraseOk)
+            #expect(PhraseAddWithRd(cached, &source, &segment, &range, cachedAnalysis, rd) == kPhraseOk)
+
+            let firstFrame: Int32 = -2
+            let frameCount = PhraseFrameCount(phrase)
+            try #require(frameCount > 0)
+            #expect(PhraseSetNote(note, &source, &segment, &range, analysis, firstFrame, frameCount) == kPhraseOk)
+            #expect(PhraseSetNoteWithRd(cachedNote, &source, &segment, &range, cachedAnalysis, rd, firstFrame, frameCount) == kPhraseOk)
+        }
+
+        for each in [phrase, cached, note, cachedNote] {
+            #expect(PhraseSetPitch(each, [330], 1) == kPhraseOk)
+        }
+        let tension = 0.8
+        #expect(synthesize(phrase, tension: tension).elementsEqual(synthesize(cached, tension: tension)))
+        #expect(synthesize(note, tension: tension).elementsEqual(synthesize(cachedNote, tension: tension)))
+    }
+
     /// At these pitches next to an unvoiced frame, the engine would write past a buffer.
     @Test func lowPitch() throws {
         var recording = Recording()
