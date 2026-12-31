@@ -76,10 +76,15 @@ void FourierTransform::inverse(double *real, double *imaginary) const {
     }
 }
 
-RealTransform::RealTransform(int64_t count) : count_(count), transform_(sizeFor(count)) {
+void RealTransform::prepare(int64_t count) {
+    // A changing gender can give each frame a different window but the same FFT size.
+    const int64_t size = sizeFor(count);
+    if (!transform_ || transform_->count() != size) transform_.emplace(size);
+    count_ = count;
     if (isPowerOfTwo(count)) return;
     for (auto &part : chirp_) part.resize(count);
-    for (auto &part : kernel_) part.resize(transform_.count());
+    // The gap between the mirrored ends may still contain the previous kernel.
+    for (auto &part : kernel_) part.assign(size, 0);
     for (int64_t i = 0; i < count; i++) {
         // The square modulo 2n keeps the angle exact.
         const double angle = kPi * static_cast<double>(i * i % (2 * count)) / static_cast<double>(count);
@@ -87,31 +92,33 @@ RealTransform::RealTransform(int64_t count) : count_(count), transform_(sizeFor(
         chirp_[1][i] = std::sin(angle);
         for (int part = 0; part < 2; part++) {
             kernel_[part][i] = chirp_[part][i];
-            if (i > 0) kernel_[part][transform_.count() - i] = chirp_[part][i];
+            if (i > 0) kernel_[part][size - i] = chirp_[part][i];
         }
     }
-    transform_.forward(kernel_[0].data(), kernel_[1].data());
+    transform_->forward(kernel_[0].data(), kernel_[1].data());
 }
 
-void RealTransform::magnitudes(const std::vector<double> &values, std::vector<double> &result, std::vector<double> (&work)[2]) const {
+void RealTransform::magnitudes(const std::vector<double> &values, std::vector<double> &result, std::vector<double> (&work)[2]) {
+    if (static_cast<int64_t>(values.size()) != count_) prepare(static_cast<int64_t>(values.size()));
+    const FourierTransform &transform = *transform_;
     std::vector<double> &real = work[0], &imaginary = work[1];
-    real.assign(transform_.count(), 0);
-    imaginary.assign(transform_.count(), 0);
-    if (chirp_[0].empty()) {
+    real.assign(transform.count(), 0);
+    imaginary.assign(transform.count(), 0);
+    if (isPowerOfTwo(count_)) {
         std::copy(values.begin(), values.end(), real.begin());
-        transform_.forward(real.data(), imaginary.data());
+        transform.forward(real.data(), imaginary.data());
     } else {
         for (int64_t i = 0; i < count_; i++) {
             real[i] = values[i] * chirp_[0][i];
             imaginary[i] = -values[i] * chirp_[1][i];
         }
-        transform_.forward(real.data(), imaginary.data());
-        for (int64_t i = 0; i < transform_.count(); i++) {
+        transform.forward(real.data(), imaginary.data());
+        for (int64_t i = 0; i < transform.count(); i++) {
             const double re = real[i], im = imaginary[i];
             real[i] = re * kernel_[0][i] - im * kernel_[1][i];
             imaginary[i] = re * kernel_[1][i] + im * kernel_[0][i];
         }
-        transform_.inverse(real.data(), imaginary.data());
+        transform.inverse(real.data(), imaginary.data());
         // The chirp that is left to multiply with has a magnitude of 1.
     }
     result.resize(count_ / 2 + 1);

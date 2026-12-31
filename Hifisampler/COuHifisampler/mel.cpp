@@ -3,10 +3,8 @@
 // That one is from SingingVocoders (https://github.com/openvpi/SingingVocoders, MIT), and its mel bands follow
 // librosa (https://github.com/librosa/librosa, ISC); see THIRD_PARTY_NOTICES.md.
 // Modified: translated from Python to C# for OpenUtau, from C# to Swift for autau, and from Swift to C++. Can read a part of
-// a recording.
+// a recording. Reuses the FFT across changes of window length.
 #include "mel.h"
-
-#include <optional>
 
 #include "fourier.h"
 #include "numbers.h"
@@ -60,7 +58,7 @@ std::vector<float> melSpectrogram(const Recording &recording, int64_t firstFrame
     // Only of the size last used: a changing shift can go through thousands.
     int64_t size = 0;
     std::vector<double> window;
-    std::optional<RealTransform> transform;
+    RealTransform transform;
     double scale = 1;
     std::vector<double> values, magnitudes, work[2];
     std::vector<float> result;
@@ -70,14 +68,13 @@ std::vector<float> melSpectrogram(const Recording &recording, int64_t firstFrame
         if (next != size) {
             size = next;
             window = hann(size);
-            transform.emplace(size);
             // Magnitudes stay the same with a window of another size.
             scale = static_cast<double>(kFftSize) / static_cast<double>(size);
             values.resize(size);
         }
         const int64_t start = frame * kOriginHop - (size - kOriginHop) / 2;
         for (int64_t i = 0; i < size; i++) values[i] = static_cast<double>(recording.at(reflected(start + i, recording.length))) * window[i];
-        transform->magnitudes(values, magnitudes, work);
+        transform.magnitudes(values, magnitudes, work);
         for (const Band &band : bands) {
             double sum = 0;
             const int64_t count = std::min<int64_t>(band.weights.size(), static_cast<int64_t>(magnitudes.size()) - band.start);
