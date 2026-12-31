@@ -2,6 +2,7 @@
 #define WORLDLINE_MODEL_CONTINUOUS_NOISE_H_
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace worldline {
@@ -23,13 +24,17 @@ std::vector<double> StftPower(const double* y, int length, int hop,
 // In-place moving average over width bins in each row, edges replicated.
 void SmoothFreq(std::vector<double>& power, int bins, int width);
 
+// Write one row of fft_size / 2 + 1 powers. Relevel requests each row
+// a second time, after selection has permuted the target powers.
+using NoiseTarget = std::function<void(int, double*)>;
+
 // Noise of length samples whose periodogram at frame i matches target row i.
 // Each frame's filter divides out the excitation's own spectrum, as
 // measured^alpha * expected^(1 - alpha), with the measured periodogram
 // smoothed over 3 bins: alpha = 1 flattens the noise's natural frame-to-frame
 // fluctuation onto the target, alpha = 0 keeps it (as WORLD's noise does).
 // The same seed gives the same noise.
-std::vector<double> ContinuousNoise(const double* target, int num_frames,
+std::vector<double> ContinuousNoise(const NoiseTarget& target, int num_frames,
                                     int hop, int length, const double* alpha,
                                     uint64_t seed, int fft_size);
 

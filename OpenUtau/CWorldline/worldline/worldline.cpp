@@ -151,6 +151,49 @@ DLL_API int WorldSynthesisSampleCount(int f0_length, double frame_period,
   return 1 + static_cast<int>((f0_length - 1) * frame_period / 1000.0 * fs);
 }
 
+static void SynthesizeRows(const double* f0, int f0_length,
+                           const double* const* sp, const double* const* ap,
+                           int fft_size, double frame_period, int fs,
+                           const double* tension, const double* breathiness,
+                           const double* voicing, int y_length, double* y) {
+  int sp_size = fft_size / 2 + 1;
+  // WORLD only reads these rows. At zero tension the spline is zero
+  // everywhere, so all neutral frames can share the same unit gains.
+  std::vector<double> neutral(sp_size, 1.0);
+  std::vector<double*> ten(f0_length, neutral.data());
+  std::vector<std::vector<double>> curves;
+  if (tension != nullptr) {
+    curves.reserve(f0_length);
+    for (int i = 0; i < f0_length; ++i) {
+      const int value = std::lround((tension[i] - 0.5) * 200);
+      if (value == 0) continue;
+      curves.push_back(
+          worldline::GetTensionCoefficients(f0[i], fs, value, sp_size));
+      ten[i] = curves.back().data();
+    }
+  }
+
+  std::vector<double> bre(f0_length, 1);
+  if (breathiness != nullptr) {
+    for (int i = 0; i < f0_length; ++i) {
+      // Linear gain on the aperiodic part, continuous at 0.5 (= 1, unmodified):
+      // [0, 0.5] -> [0, 1], (0.5, 1] -> (1, 3].
+      bre[i] =
+          breathiness[i] > 0.5 ? breathiness[i] * 4 - 1 : breathiness[i] * 2;
+    }
+  }
+
+  std::vector<double> voi(f0_length, 1);
+  if (voicing != nullptr) {
+    for (int i = 0; i < f0_length; ++i) {
+      voi[i] = voicing[i];
+    }
+  }
+
+  Synthesis(f0, f0_length, sp, ap, fft_size, frame_period, fs,
+            ten.data(), bre.data(), voi.data(), y_length, y);
+}
+
 DLL_API int WorldSynthesis(double* const f0, int f0_length,
                            double* const mgc_or_sp, bool is_mgc, int mgc_size,
                            double* const bap_or_ap, bool is_bap, int fft_size,
@@ -195,41 +238,8 @@ DLL_API int WorldSynthesis(double* const f0, int f0_length,
     }
   }
 
-  // WORLD only reads these rows. At zero tension the spline is zero
-  // everywhere, so all neutral frames can share the same unit gains.
-  std::vector<double> neutral(sp_size, 1.0);
-  std::vector<double*> ten(f0_length, neutral.data());
-  std::vector<std::vector<double>> curves;
-  if (tension != nullptr) {
-    curves.reserve(f0_length);
-    for (int i = 0; i < f0_length; ++i) {
-      const int value = std::lround((tension[i] - 0.5) * 200);
-      if (value == 0) continue;
-      curves.push_back(
-          worldline::GetTensionCoefficients(f0[i], fs, value, sp_size));
-      ten[i] = curves.back().data();
-    }
-  }
-
-  std::vector<double> bre(f0_length, 1);
-  if (breathiness != nullptr) {
-    for (int i = 0; i < f0_length; ++i) {
-      // Linear gain on the aperiodic part, continuous at 0.5 (= 1, unmodified):
-      // [0, 0.5] -> [0, 1], (0.5, 1] -> (1, 3].
-      bre[i] =
-          breathiness[i] > 0.5 ? breathiness[i] * 4 - 1 : breathiness[i] * 2;
-    }
-  }
-
-  std::vector<double> voi(f0_length, 1);
-  if (voicing != nullptr) {
-    for (int i = 0; i < f0_length; ++i) {
-      voi[i] = voicing[i];
-    }
-  }
-
-  Synthesis(f0, f0_length, sp, ap, fft_size, frame_period, fs,
-            ten.data(), bre.data(), voi.data(), y_length, y);
+  SynthesizeRows(f0, f0_length, sp, ap, fft_size, frame_period, fs,
+                 tension, breathiness, voicing, y_length, y);
 
   if (is_mgc) {
     for (int i = 0; i < f0_length; ++i) {
@@ -310,34 +320,50 @@ DLL_API int WorldSynthesisContinuousNoise(
     return 0;
   }
   int sp_size = fft_size / 2 + 1;
-  size_t count = static_cast<size_t>(f0_length) * sp_size;
   double frame_period = hop_size * 1000.0 / fs;
   int y_length = WorldSynthesisSampleCount(f0_length, frame_period, fs);
 
-  // Periodic half: harmonic_sp, fully periodic. Breathiness 0 mutes WORLD's
-  // own aperiodic part. Copies, since WorldSynthesis gender-shifts sp in place.
+  // Both halves use the same rounded shift.
+  std::vector<int> shifts(f0_length);
+  size_t shifted_rows = 0;
+  for (int i = 0; i < f0_length; ++i) {
+    shifts[i] = std::lround((gender[i] - 0.5) * 200);
+    if (shifts[i] != 0) ++shifted_rows;
+  }
+
+  // WORLD reads the rows. Share the fully periodic aperiodicity row and
+  // copy only the harmonic spectra that ShiftGender needs to modify.
   std::vector<double> periodic(y_length);
   {
-    std::vector<double> sp_copy(harmonic_sp, harmonic_sp + count);
-    std::vector<double> ap_copy(count, 0.0);
-    std::vector<double> f0_copy(f0, f0 + f0_length);
+    std::vector<double> zero(sp_size, 0.0);
+    std::vector<const double*> periodic_ap(f0_length, zero.data());
+    std::vector<const double*> spectra(f0_length);
+    // Reserve once so appending another shifted row cannot move earlier ones.
+    std::vector<double> shifted;
+    shifted.reserve(shifted_rows * sp_size);
+    for (int i = 0; i < f0_length; ++i) {
+      const double* row = harmonic_sp + static_cast<size_t>(i) * sp_size;
+      if (shifts[i] != 0) {
+        shifted.insert(shifted.end(), row, row + sp_size);
+        double* copy = shifted.data() + (shifted.size() - sp_size);
+        worldline::ShiftGender(copy, sp_size, shifts[i]);
+        row = copy;
+      }
+      spectra[i] = row;
+    }
     std::vector<double> no_breath(f0_length, 0.0);
-    WorldSynthesis(f0_copy.data(), f0_length, sp_copy.data(), false, sp_size,
-                   ap_copy.data(), false, fft_size, frame_period, fs,
-                   periodic.data(), gender, tension, no_breath.data(),
-                   voicing);
+    SynthesizeRows(f0, f0_length, spectra.data(), periodic_ap.data(), fft_size,
+                   frame_period, fs, tension, no_breath.data(), voicing,
+                   y_length, periodic.data());
   }
 
   // Noise half.
   double f0_floor = GetF0FloorForCheapTrick(fs, fft_size);
   double window_power = worldline::WindowPower(hop_size);
-  std::vector<double> target(count);
-  std::vector<double> alpha(f0_length);
-  for (int i = 0; i < f0_length; ++i) {
-    double* row = target.data() + static_cast<size_t>(i) * sp_size;
+  auto target = [&](int i, double* row) {
     std::copy(sp + static_cast<size_t>(i) * sp_size,
               sp + static_cast<size_t>(i + 1) * sp_size, row);
-    worldline::ShiftGender(row, sp_size, std::lround((gender[i] - 0.5) * 200));
+    if (shifts[i] != 0) worldline::ShiftGender(row, sp_size, shifts[i]);
     // WorldSynthesis's breathiness gain on the aperiodic amplitude.
     double b = breathiness[i];
     double gain = b > 0.5 ? b * 4 - 1 : b * 2;
@@ -352,10 +378,13 @@ DLL_API int WorldSynthesisContinuousNoise(
     for (int k = 0; k < sp_size; ++k) {
       row[k] *= (k < below ? 1e-3 : a[k]) * window_power * gain * gain;
     }
+  };
+  std::vector<double> alpha(f0_length);
+  for (int i = 0; i < f0_length; ++i) {
     alpha[i] = std::clamp(2.0 - stretch[i], 0.0, 1.0);
   }
   auto noise =
-      worldline::ContinuousNoise(target.data(), f0_length, hop_size, y_length,
+      worldline::ContinuousNoise(target, f0_length, hop_size, y_length,
                                  alpha.data(), seed, fft_size);
   for (int i = 0; i < y_length; ++i) {
     y[i] = periodic[i] + noise[i];

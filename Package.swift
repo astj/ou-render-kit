@@ -36,7 +36,7 @@ let package = Package(
         .testTarget(name: "OuWavtoolTests", dependencies: ["COuWavtool"], resources: [.copy("Fixtures")]),
         .testTarget(name: "OuHifisamplerTests", dependencies: ["COuHifisampler"], path: "Hifisampler/Tests/OuHifisamplerTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "SeparationTests", dependencies: ["CSeparation"]),
-        .testTarget(name: "PhraseTests", dependencies: ["CPhrase"]),
+        .testTarget(name: "PhraseTests", dependencies: ["CPhrase", "CWorldline"]),
     ],
     cxxLanguageStandard: .cxx17
 )
