@@ -151,6 +151,49 @@ DLL_API int WorldSynthesisSampleCount(int f0_length, double frame_period,
   return 1 + static_cast<int>((f0_length - 1) * frame_period / 1000.0 * fs);
 }
 
+static void SynthesizeRows(const double* f0, int f0_length,
+                           const double* const* sp, const double* const* ap,
+                           int fft_size, double frame_period, int fs,
+                           const double* tension, const double* breathiness,
+                           const double* voicing, int y_length, double* y) {
+  int sp_size = fft_size / 2 + 1;
+  // WORLD only reads these rows. At zero tension the spline is zero
+  // everywhere, so all neutral frames can share the same unit gains.
+  std::vector<double> neutral(sp_size, 1.0);
+  std::vector<double*> ten(f0_length, neutral.data());
+  std::vector<std::vector<double>> curves;
+  if (tension != nullptr) {
+    curves.reserve(f0_length);
+    for (int i = 0; i < f0_length; ++i) {
+      const int value = std::lround((tension[i] - 0.5) * 200);
+      if (value == 0) continue;
+      curves.push_back(
+          worldline::GetTensionCoefficients(f0[i], fs, value, sp_size));
+      ten[i] = curves.back().data();
+    }
+  }
+
+  std::vector<double> bre(f0_length, 1);
+  if (breathiness != nullptr) {
+    for (int i = 0; i < f0_length; ++i) {
+      // Linear gain on the aperiodic part, continuous at 0.5 (= 1, unmodified):
+      // [0, 0.5] -> [0, 1], (0.5, 1] -> (1, 3].
+      bre[i] =
+          breathiness[i] > 0.5 ? breathiness[i] * 4 - 1 : breathiness[i] * 2;
+    }
+  }
+
+  std::vector<double> voi(f0_length, 1);
+  if (voicing != nullptr) {
+    for (int i = 0; i < f0_length; ++i) {
+      voi[i] = voicing[i];
+    }
+  }
+
+  Synthesis(f0, f0_length, sp, ap, fft_size, frame_period, fs,
+            ten.data(), bre.data(), voi.data(), y_length, y);
+}
+
 DLL_API int WorldSynthesis(double* const f0, int f0_length,
                            double* const mgc_or_sp, bool is_mgc, int mgc_size,
                            double* const bap_or_ap, bool is_bap, int fft_size,
@@ -195,41 +238,8 @@ DLL_API int WorldSynthesis(double* const f0, int f0_length,
     }
   }
 
-  // WORLD only reads these rows. At zero tension the spline is zero
-  // everywhere, so all neutral frames can share the same unit gains.
-  std::vector<double> neutral(sp_size, 1.0);
-  std::vector<double*> ten(f0_length, neutral.data());
-  std::vector<std::vector<double>> curves;
-  if (tension != nullptr) {
-    curves.reserve(f0_length);
-    for (int i = 0; i < f0_length; ++i) {
-      const int value = std::lround((tension[i] - 0.5) * 200);
-      if (value == 0) continue;
-      curves.push_back(
-          worldline::GetTensionCoefficients(f0[i], fs, value, sp_size));
-      ten[i] = curves.back().data();
-    }
-  }
-
-  std::vector<double> bre(f0_length, 1);
-  if (breathiness != nullptr) {
-    for (int i = 0; i < f0_length; ++i) {
-      // Linear gain on the aperiodic part, continuous at 0.5 (= 1, unmodified):
-      // [0, 0.5] -> [0, 1], (0.5, 1] -> (1, 3].
-      bre[i] =
-          breathiness[i] > 0.5 ? breathiness[i] * 4 - 1 : breathiness[i] * 2;
-    }
-  }
-
-  std::vector<double> voi(f0_length, 1);
-  if (voicing != nullptr) {
-    for (int i = 0; i < f0_length; ++i) {
-      voi[i] = voicing[i];
-    }
-  }
-
-  Synthesis(f0, f0_length, sp, ap, fft_size, frame_period, fs,
-            ten.data(), bre.data(), voi.data(), y_length, y);
+  SynthesizeRows(f0, f0_length, sp, ap, fft_size, frame_period, fs,
+                 tension, breathiness, voicing, y_length, y);
 
   if (is_mgc) {
     for (int i = 0; i < f0_length; ++i) {
