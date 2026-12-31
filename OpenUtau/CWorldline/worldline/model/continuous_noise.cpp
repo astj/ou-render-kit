@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <utility>
 
 #include "world/fft.h"
 
@@ -66,27 +67,28 @@ void LoadFrame(const double* y, int length, int i, int hop,
   }
 }
 
-// Scales y so its total periodogram power over the target's loudest quarter
-// of entries matches the target's; corrects the constant level change from
-// the second window and the overlap-add.
-void Relevel(std::vector<double>& y, const double* target, int num_frames,
-             int hop, int fft_size) {
-  int bins = fft_size / 2 + 1;
-  size_t count = static_cast<size_t>(num_frames) * bins;
-  if (count == 0) {
-    return;
-  }
-  std::vector<double> sorted(target, target + count);
-  size_t q = static_cast<size_t>(0.75 * (count - 1));
-  std::nth_element(sorted.begin(), sorted.begin() + q, sorted.end());
-  double threshold = sorted[q];
-  auto got = StftPower(y.data(), static_cast<int>(y.size()), hop, num_frames,
-                       fft_size);
+// Scale y over the loudest quarter of target entries. Select in place,
+// then reconstruct one target row at a time in the original summation order.
+// This avoids both a copy for nth_element and a full STFT power matrix.
+void Relevel(std::vector<double>& y, const NoiseTarget& target,
+             std::vector<double>& powers, int num_frames, int hop,
+             const std::vector<double>& window, FrameFft& fft) {
+  if (powers.empty()) return;
+  size_t q = static_cast<size_t>(0.75 * (powers.size() - 1));
+  std::nth_element(powers.begin(), powers.begin() + q, powers.end());
+  double threshold = powers[q];
+  int bins = static_cast<int>(fft.time().size() / 2 + 1);
   double want = 0, have = 0;
-  for (size_t i = 0; i < count; ++i) {
-    if (target[i] >= threshold) {
-      want += target[i];
-      have += got[i];
+  for (int i = 0; i < num_frames; ++i) {
+    target(i, powers.data());
+    LoadFrame(y.data(), static_cast<int>(y.size()), i, hop, window, fft.time());
+    fft.Forward();
+    const fft_complex* s = fft.spectrum();
+    for (int k = 0; k < bins; ++k) {
+      if (powers[k] >= threshold) {
+        want += powers[k];
+        have += s[k][0] * s[k][0] + s[k][1] * s[k][1];
+      }
     }
   }
   if (want > 0 && have > 0) {
@@ -150,7 +152,7 @@ void SmoothFreq(std::vector<double>& power, int bins, int width) {
   }
 }
 
-std::vector<double> ContinuousNoise(const double* target, int num_frames,
+std::vector<double> ContinuousNoise(const NoiseTarget& target, int num_frames,
                                     int hop, int length, const double* alpha,
                                     uint64_t seed, int fft_size) {
   int bins = fft_size / 2 + 1;
@@ -185,6 +187,7 @@ std::vector<double> ContinuousNoise(const double* target, int num_frames,
   // overlap-add buffer is offset by fft_size / 2.
   std::vector<double> ola(static_cast<size_t>(length) + fft_size);
   std::vector<double> measured(bins);
+  std::vector<double> powers(static_cast<size_t>(num_frames) * bins);
   FrameFft fft(fft_size);
   for (int i = 0; i < num_frames; ++i) {
     LoadFrame(excitation.data(), length, i, hop, w, fft.time());
@@ -195,7 +198,8 @@ std::vector<double> ContinuousNoise(const double* target, int num_frames,
     }
     SmoothFreq(measured, bins, 3);
     double a = alpha[i];
-    const double* t = target + static_cast<size_t>(i) * bins;
+    double* t = powers.data() + static_cast<size_t>(i) * bins;
+    target(i, t);
     for (int k = 0; k < bins; ++k) {
       double reference =
           a >= 1   ? measured[k] + 1e-12
@@ -219,10 +223,11 @@ std::vector<double> ContinuousNoise(const double* target, int num_frames,
       ola[lo + j] += time[j] / fft_size * fade[j];
     }
   }
-  std::vector<double> y(length);
+  // The excitation is no longer needed. Reuse its buffer for the output.
+  auto y = std::move(excitation);
   std::copy(ola.begin() + fft_size / 2, ola.begin() + fft_size / 2 + length,
             y.begin());
-  Relevel(y, target, num_frames, hop, fft_size);
+  Relevel(y, target, powers, num_frames, hop, w, fft);
   return y;
 }
 

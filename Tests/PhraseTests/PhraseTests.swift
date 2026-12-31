@@ -1,4 +1,5 @@
 import CPhrase
+import CWorldline
 import Foundation
 import Testing
 
@@ -498,6 +499,37 @@ struct PhraseTests {
             let levels = ((sum / Double(size)).squareRoot(), (differences / Double(size)).squareRoot())
             return abs(levels.0 - expected.0) < 5e-6 && abs(levels.1 - expected.1) < 5e-6
         }
+    }
+
+    @Test func continuousNoiseKeepsSourceRows() {
+        let frames = 16, bins = 1025
+        var f0 = [Double](repeating: 220, count: frames)
+        var spectrum = (0..<(frames * bins)).map { 0.01 / Double(1 + $0 % bins) }
+        var harmonic = spectrum.map { $0 * 0.75 }
+        var ap = (0..<(frames * bins)).map { 0.05 + Double($0 % bins) / 2000 }
+        let originals = [f0, spectrum, harmonic, ap]
+        var stretch = (0..<frames).map { $0.isMultiple(of: 3) ? 0.8 : 1.2 }
+        var gender = [Double](repeating: 0.5, count: frames)
+        var tension = [Double](repeating: 0.5, count: frames)
+        var breathiness = [Double](repeating: 0.5, count: frames)
+        var voicing = [Double](repeating: 1, count: frames)
+        let count = WorldSynthesisSampleCount(Int32(frames), 220.0 * 1000 / 44100, 44100)
+        func render() -> [Double] {
+            var output = [Double](repeating: 0, count: Int(count))
+            let written = WorldSynthesisContinuousNoise(&f0, Int32(frames), &spectrum, &harmonic, &ap, &stretch,
+                                                       2048, 220, 44100, 1234, &output, &gender, &tension, &breathiness, &voicing)
+            #expect(written == count)
+            #expect([f0, spectrum, harmonic, ap].elementsEqual(originals))
+            return output
+        }
+
+        let neutral = render()
+        gender[1] = 0.65
+        gender[7] = 0.35
+        let shifted = render()
+        #expect(shifted.allSatisfy { $0.isFinite })
+        #expect(!shifted.elementsEqual(neutral))
+        #expect(render().elementsEqual(shifted))
     }
 
     /// The numbers are from `PhraseSynthV2.SynthContinuousNoise` of OpenUtau 0fe7964, with these samples and harmonics.
