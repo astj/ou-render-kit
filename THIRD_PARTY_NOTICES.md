@@ -209,8 +209,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### In this repository
 
-`Vendor/libpyin`. Local change: `pyin.h` defaults `FP_TYPE` to `double` and declares C linkage for C++. The test program and
-its `external` folder are left out.
+`Vendor/libpyin`. Local changes: `pyin.h` defaults `FP_TYPE` to `double` and declares C linkage for C++.
+`yin.c` computes squared differences for multiple lags together. The test program and its `external` folder are left out.
 
 ## libgvps
 
