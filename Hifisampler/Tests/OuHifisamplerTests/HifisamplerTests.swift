@@ -407,6 +407,18 @@ struct HifisamplerTests {
         }
     }
 
+    /// The last windows must be independent of earlier Bluestein kernels, even when the FFT size stays the same.
+    @Test(arguments: [0, 60, -30]) func changingWindow(end: Int32) throws {
+        var input = Self.plain()
+        input.note.gender = end
+        let fixed = try #require(Output(input)).mel.flatMap { $0 }
+        input.note.gender = 0
+        input.curves.gender = Self.curve { $0 < 40 ? 30 : Float(end) }
+        let changing = try #require(Output(input)).mel.flatMap { $0 }
+        #expect(changing.prefix(10 * 128) != fixed.prefix(10 * 128))
+        #expect(changing.suffix(10 * 128) == fixed.suffix(10 * 128))
+    }
+
     /// Breathiness and voicing that stay alike do without the harmonic part.
     @Test func changingTogether() throws {
         var input = Self.plain()

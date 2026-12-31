@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ou {
@@ -23,15 +24,14 @@ private:
 /// The discrete Fourier transform of real values, of any number of them above 1.
 class RealTransform {
 public:
-    explicit RealTransform(int64_t count);
-
     /// Magnitudes of the bins from 0 to half the number of values.
     /// - Parameter work: any vectors, to use again.
-    void magnitudes(const std::vector<double> &values, std::vector<double> &result, std::vector<double> (&work)[2]) const;
+    void magnitudes(const std::vector<double> &values, std::vector<double> &result, std::vector<double> (&work)[2]);
 
 private:
-    int64_t count_;
-    FourierTransform transform_;
+    void prepare(int64_t count);
+    int64_t count_ = 0;
+    std::optional<FourierTransform> transform_;
     /// For what is not a power of two, by the method of Bluestein.
     std::vector<double> chirp_[2], kernel_[2];
 };
