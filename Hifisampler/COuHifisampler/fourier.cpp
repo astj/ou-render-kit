@@ -20,11 +20,20 @@ double magnitude(double real, double imaginary) { return static_cast<float>(std:
 
 }  // namespace
 
-FourierTransform::FourierTransform(int64_t count) : count_(count), cosines_(count / 2), sines_(count / 2) {
+FourierTransform::FourierTransform(int64_t count) : count_(count), cosines_(count - 1), sines_(count - 1) {
     for (int64_t k = 0; k < count / 2; k++) {
         const double angle = 2 * kPi * static_cast<double>(k) / static_cast<double>(count);
         cosines_[k] = std::cos(angle);
         sines_[k] = std::sin(angle);
+    }
+    // Store the last stage first. Each earlier stage takes a stride through it,
+    // packed here so the butterfly loop reads consecutive coefficients.
+    for (int64_t half = count / 4; half > 0; half /= 2) {
+        const int64_t offset = count - 2 * half, step = count / (2 * half);
+        for (int64_t k = 0; k < half; k++) {
+            cosines_[offset + k] = cosines_[k * step];
+            sines_[offset + k] = sines_[k * step];
+        }
     }
 }
 
@@ -43,10 +52,10 @@ void FourierTransform::forward(double *re, double *im) const {
         }
     }
     for (int64_t half = 1; half < count_; half *= 2) {
-        const int64_t step = count_ / (2 * half);
+        const int64_t offset = count_ - 2 * half;
         for (int64_t start = 0; start < count_; start += 2 * half) {
             for (int64_t k = 0; k < half; k++) {
-                const double c = cosines_[k * step], s = sines_[k * step];
+                const double c = cosines_[offset + k], s = sines_[offset + k];
                 const int64_t a = start + k, b = a + half;
                 const double x = re[b] * c + im[b] * s, y = im[b] * c - re[b] * s;
                 re[b] = re[a] - x;
