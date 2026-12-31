@@ -95,6 +95,7 @@ Local changes in OpenUtau/CWorldline:
 - R1.1 shares the periodic zero row, copies only shifted harmonic rows, and rebuilds noise targets by frame for level matching.
 - Debug-only code that writes .npy files is removed, as are the unused audio output, tests and build files.
 - include/cworldline.h is a plain C header added for Swift.
+- The pYIN estimator skips inputs too short for a pitch track and releases the track from libpyin with free.
 - pyin.h is included without an extern "C" block around it, since the header now has its own.
 
 --------------------------------------------------------------------------------

@@ -44,6 +44,23 @@ struct PhraseTests {
         }
     }
 
+    @Test func pyinPitch() {
+        let samples = Recording().samples
+        let length = Int32(samples.count)
+        var pitch = [Double](repeating: 0, count: Int(F0FrameCount(length, 44100, 10, 2)))
+        let count = F0(samples, length, 44100, 10, 2, &pitch)
+        #expect(Int(count) == samples.count / Self.hop - 1)
+        #expect(pitch.prefix(Int(count)).filter { (210...230).contains($0) }.count > Int(count) / 2)
+    }
+
+    @Test(arguments: [440, 441, 881, 882]) func shortPyinPitch(length: Int) {
+        let samples = [Float](repeating: 0, count: length)
+        var pitch = [Double](repeating: .nan, count: Int(F0FrameCount(Int32(length), 44100, 10, 2)))
+        let count = F0(samples, Int32(length), 44100, 10, 2, &pitch)
+        #expect(Int(count) == max(0, length / Self.hop - 1))
+        #expect(pitch.allSatisfy { $0 == 0 })
+    }
+
     private static func segment(at position: Double) -> PhraseSegment {
         PhraseSegment(offset: 200, consonant: 100, cutoff: 500, skip: 20, stretched_length: 620, position: position, length: 600,
                       fade_in: 50, fade_out: 50, gender: 0.5, breathiness: 0.5, velocity: 100, volume: 100, normalize: 86,
