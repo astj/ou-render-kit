@@ -45,9 +45,27 @@ FP_TYPE* pyin_yincorr(FP_TYPE* x, int nx, int w) {
   FP_TYPE* d = calloc(nd, sizeof(FP_TYPE));
 
   d[0] = 1.0;
+  // Compute independent lags together so compilers can vectorize across
+  // lags without reordering the additions within each sum.
+  enum { batch = 16 };
+  int first = 1;
+  for(; first <= nd - batch; first += batch) {
+    FP_TYPE sums[batch] = {0};
+    for(int i = 0; i < w; i ++) {
+      for(int j = 0; j < batch; j ++) {
+        FP_TYPE delta = x[i] - x[first + i + j];
+        sums[j] += delta * delta;
+      }
+    }
+    for(int j = 0; j < batch; j ++)
+      d[first + j] = sums[j];
+  }
+  for(int i = first; i < nd; i ++)
+    d[i] = diffsum(x, i, w);
+
   FP_TYPE norm_factor = 0;
   for(int i = 1; i < nd; i ++) {
-    FP_TYPE diff = diffsum(x, i, w);
+    FP_TYPE diff = d[i];
     norm_factor += diff;
     d[i] = diff * i / (norm_factor <= EPS ? EPS: norm_factor);
   }
