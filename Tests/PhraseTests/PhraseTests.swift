@@ -87,6 +87,23 @@ struct PhraseTests {
 
     private func peak(_ samples: [Float]) -> Float { samples.map(abs).max() ?? 0 }
 
+    @Test func reserve() throws {
+        let phrase = try #require(PhraseCreate(441, 0))
+        defer { PhraseFree(phrase) }
+        #expect(PhraseReserve(nil, 600) == kPhraseFailed)
+        for end in [-1.0, .nan, .infinity, 700_000] {
+            #expect(PhraseReserve(phrase, end) == kPhraseFailed)
+        }
+        #expect(PhraseReserve(phrase, 800) == kPhraseOk)
+        #expect(PhraseFrameCount(phrase) == 0)
+        let recording = Recording()
+        #expect(add(Self.segment(at: 0), of: recording, to: phrase).result == kPhraseOk)
+        #expect(PhraseFrameCount(phrase) == 61)
+        #expect(PhraseReserve(phrase, 1100) == kPhraseFailed)
+        #expect(add(Self.segment(at: 500), of: recording, to: phrase).result == kPhraseOk)
+        #expect(PhraseFrameCount(phrase) == 111)
+    }
+
     @Test(arguments: [false, true]) func phrase(harmonics: Bool) throws {
         let recording = Recording(hop: harmonics ? 220 : 441)
         let phrase = try #require(PhraseCreate(Int32(recording.hop), harmonics ? 1 : 0))

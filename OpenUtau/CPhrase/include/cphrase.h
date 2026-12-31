@@ -92,6 +92,10 @@ typedef struct Phrase Phrase;
 // all sources need them, and without it none can have them.
 Phrase *PhraseCreate(int32_t hop_size, int32_t has_harmonics);
 
+// Optional on an empty phrase. Pass the maximum position + length in milliseconds to avoid
+// reallocating while adding segments. The frame count stays zero and longer phrases still grow.
+PhraseResult PhraseReserve(Phrase *phrase, double end_ms);
+
 // Cross-fades the segment with what is there. The phrase stays as it was when this fails.
 PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range, const float *analysis);
 

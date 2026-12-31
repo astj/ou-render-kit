@@ -37,7 +37,7 @@ done
 
 exports=(F0FrameCount F0 InitAnalysisConfig WorldAnalysisF0In WorldSynthesisSampleCount WorldSynthesis
     SeparationCreate SeparationPieceCount SeparationFrameCount SeparationSpectrum SeparationApplyMask SeparationHarmonic SeparationFree
-    PhraseFindRange PhraseAnalysisSize PhraseAnalyze PhraseCreate PhraseAdd PhraseSetNote PhraseSetPitch PhraseSetCurves PhraseFrameCount
+    PhraseFindRange PhraseAnalysisSize PhraseAnalyze PhraseCreate PhraseReserve PhraseAdd PhraseSetNote PhraseSetPitch PhraseSetCurves PhraseFrameCount
     PhraseAnalyzeWithRd PhraseAddWithRd PhraseSetNoteWithRd
     PhraseF0 PhraseSampleCount PhraseSynthesize PhraseFree PhraseApplyGains PhraseApplyDirect PhraseBlend
     malloc free)
