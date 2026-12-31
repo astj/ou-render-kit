@@ -64,6 +64,8 @@ for (const withHarmonics of [false, true]) {
     sampleCount: voice.length, frameCount: f0.length, totalSamples: voice.length, totalFrames: f0.length, peak: 0.31,
   })
   const phrase = kit.PhraseCreate(HOP, withHarmonics ? 1 : 0)
+  check(kit.PhraseReserve(phrase, 500 + note.length) === OK, 'reserve')
+  check(kit.PhraseFrameCount(phrase) === 0, 'reserve leaves phrase empty')
   for (const position of [0, 500]) {
     writeSegment(segment, { ...note, position })
     check(kit.PhraseFindRange(source, segment, range) === OK, 'range')

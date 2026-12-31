@@ -254,19 +254,21 @@ struct Phrase {
 
     int64_t count() const { return static_cast<int64_t>(f0.size()); }
 
+    bool reserveFrames(size_t n) {
+        return ou::attempt([&] {
+            for (auto *each : {&f0, &gender, &breathiness, &stretch, &modulation, &rd}) reserve(*each, n);
+            reserve(isUsed, n);
+            reserve(spectrum, n * kBins);
+            reserve(aperiodicity, n * kBins);
+            if (hasHarmonics) reserve(harmonic, n * kBins);
+        });
+    }
+
     /// The new frames are silent. Nothing changes when there is no memory.
     bool grow(int64_t frames) {
         if (frames <= count()) return true;
         const size_t n = static_cast<size_t>(frames), values = n * kBins;
-        if (!ou::attempt([&] {
-                for (auto *each : {&f0, &gender, &breathiness, &stretch, &modulation, &rd}) reserve(*each, n);
-                reserve(isUsed, n);
-                reserve(spectrum, values);
-                reserve(aperiodicity, values);
-                if (hasHarmonics) reserve(harmonic, values);
-            })) {
-            return false;
-        }
+        if (!reserveFrames(n)) return false;
         f0.resize(n, 0);
         gender.resize(n, 0.5);
         breathiness.resize(n, 0.5);
@@ -421,6 +423,14 @@ Phrase *PhraseCreate(int32_t hop_size, int32_t has_harmonics) {
     phrase->frameMs = config.frame_ms;
     phrase->f0Floor = static_cast<double>(config.f0_floor);
     return phrase.release();
+}
+
+PhraseResult PhraseReserve(Phrase *phrase, double end_ms) {
+    if (!phrase || phrase->count() != 0 || !isSane(end_ms) || end_ms < 0) return kPhraseFailed;
+    // PhraseAdd includes the frame at the rounded end.
+    const int64_t end = static_cast<int64_t>(std::nearbyint(end_ms / phrase->frameMs));
+    if (end >= kLongestPhrase || !phrase->reserveFrames(static_cast<size_t>(end + 1))) return kPhraseFailed;
+    return kPhraseOk;
 }
 
 PhraseResult PhraseAdd(Phrase *phrase, const PhraseSource *source, const PhraseSegment *segment, const PhraseRange *range,
